@@ -80,9 +80,12 @@ export type SettingKey = keyof AstraeaSettings;
 type KeysOf<T> = { [K in SettingKey]: AstraeaSettings[K] extends T ? K : never }[SettingKey];
 export type TextKey = KeysOf<string>;
 export type ToggleKey = KeysOf<boolean>;
-export type ColorKey = {
-    [K in TextKey]: K extends `${string}Color` | `background${string}` | `backtick${string}` ? K : never;
-}[TextKey];
+
+const COLOR_KEYS = [
+    'generalFontColor', 'backgroundPrimary', 'backgroundSecondary', 'borderColor', 'highlightColor',
+    'headerTitleColor', 'internalLinkColor', 'externalLinkColor', 'codeBlockBgColor', 'backtickFont', 'backtickBg',
+] as const;
+export type ColorKey = typeof COLOR_KEYS[number];
 
 /** What each setting is called in the settings tab and in messages. */
 export const SETTING_NAMES: Record<SettingKey, string> = {
@@ -143,24 +146,15 @@ const isMultiplier = (value: string) => isNumber(value) && Number(value) > 0;
 const isSize = (value: string) =>
     (isLength(value) && parseFloat(value) > 0) || isComputed(value) || isSizeName(value);
 
-const TEXT_RULES: Record<TextKey, (value: string) => boolean> = {
-    generalFontSize: isSize,
-    generalFontColor: isColor,
+const isColorKey = (key: TextKey): key is ColorKey => (COLOR_KEYS as readonly TextKey[]).includes(key);
+const TEXT_RULES: Record<Exclude<TextKey, ColorKey>, (value: string) => boolean> = {
+    // Views nest, so em and % would multiply. By themselves they are converted, but not inside a sum
+    generalFontSize: value => isSize(value) && !/^calc.*[\d.](?:em|%)/i.test(value),
     generalFont: isFont,
-    backgroundPrimary: isColor,
-    backgroundSecondary: isColor,
-    borderColor: isColor,
-    highlightColor: isColor,
-    headerTitleColor: isColor,
     headerTitleFont: isFont,
     headerFontSize: isSize,
     headerTitleSize: isMultiplier,
     headerFontWeight: isWeight,
-    internalLinkColor: isColor,
-    externalLinkColor: isColor,
-    codeBlockBgColor: isColor,
-    backtickFont: isColor,
-    backtickBg: isColor,
     lineHeight: value => value === 'normal' || isMultiplier(value) || (isSize(value) && !isSizeName(value)),
 };
 
@@ -168,7 +162,8 @@ const TEXT_RULES: Record<TextKey, (value: string) => boolean> = {
 export function parseTextValue(key: TextKey, raw: unknown): string | null {
     if (typeof raw !== 'string' && typeof raw !== 'number') return null;
     const value = String(raw).trim();
-    return value === '' || TEXT_RULES[key](value) ? value : null;
+    const isUsable = isColorKey(key) ? isColor : TEXT_RULES[key];
+    return value === '' || isUsable(value) ? value : null;
 }
 
 /** Turns any data, such as a saved or imported file, into usable settings. */

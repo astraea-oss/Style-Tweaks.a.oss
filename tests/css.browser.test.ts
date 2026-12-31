@@ -79,3 +79,41 @@ it('puts no margins on editor lines, which would make clicks land on the wrong l
     });
     expect(margins).toBe('0px');
 });
+
+it.each([
+    [{ enableHeaderSizing: true, headerTitleSize: '1.5' }, [48, 36, 30, 26.4, 24, 21.6]],
+    [{ headerFontSize: '20px' }, [20, 20, 20, 20, 20, 20]],
+])('sizes H1 to H6 with %j', async (changes, expected) => {
+    const sizes = await page.evaluate((changes) => {
+        const { buildCSS, DEFAULT_SETTINGS } = window as any;
+        const levels = [1, 2, 3, 4, 5, 6];
+        document.body.innerHTML = `<style>${buildCSS({ ...DEFAULT_SETTINGS, ...changes })}</style>
+            <div class="markdown-preview-view">${levels.map(n => `<h${n}>Title</h${n}>`).join('')}</div>
+            <div class="markdown-source-view">${levels.map(n => `<div class="cm-line HyperMD-header HyperMD-header-${n}"><span class="cm-header cm-header-${n}">Title</span></div>`).join('')}</div>`;
+        const size = (el: Element) => Math.round(parseFloat(getComputedStyle(el).fontSize) * 100) / 100;
+        return [':is(h1, h2, h3, h4, h5, h6)', '.cm-header'].map(selector => [...document.querySelectorAll(selector)].map(size));
+    }, changes);
+    expect(sizes).toEqual([expected, expected]);
+});
+
+it('gives the text of a heading the size of its line, also when a theme sizes both', async () => {
+    const size = await page.evaluate(() => {
+        const { buildCSS, DEFAULT_SETTINGS } = window as any;
+        document.body.innerHTML = `<style>.markdown-source-view .cm-header-1 { font-size: 2em }</style>
+            <style>${buildCSS({ ...DEFAULT_SETTINGS, enableHeaderSizing: true })}</style>
+            <div class="markdown-source-view"><div class="cm-line HyperMD-header HyperMD-header-1"><span class="cm-header cm-header-1">Title</span></div></div>`;
+        return getComputedStyle(document.querySelector('.cm-header')!).fontSize;
+    });
+    expect(size).toBe('32px');
+});
+
+it('makes headings flat and bold on a fresh install', async () => {
+    const looks = await page.evaluate(() => {
+        const { buildCSS, parseSettings } = window as any;
+        document.body.innerHTML = `<style>h1, h3, .cm-line { font-weight: 400 }</style><style>${buildCSS(parseSettings(null).settings)}</style>
+            <div class="markdown-preview-view"><h1>Title</h1><h3>Title</h3></div>
+            <div class="markdown-source-view"><div class="cm-line HyperMD-header HyperMD-header-1">Title</div></div>`;
+        return [...document.querySelectorAll('h1, h3, .cm-line')].map(el => [getComputedStyle(el).fontWeight, getComputedStyle(el).fontSize]);
+    });
+    expect(looks).toEqual([['700', '16px'], ['700', '16px'], ['700', '16px']]);
+});

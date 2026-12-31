@@ -14,7 +14,7 @@ describe('parseSettings', () => {
         expect(parseSettings(JSON.parse(JSON.stringify(settings)))).toEqual({ settings, rejected: [], recognised: true });
     });
 
-    it('keeps good values, resets bad ones and drops unknown keys', () => {
+    it('keeps usable values, resets rejected ones and drops unknown keys', () => {
         const { settings, rejected } = parseSettings({
             borderColor: '#123456', lineHeight: 'tall', linkUnderline: 'false', extra: 1,
         });
@@ -29,7 +29,8 @@ describe('parseSettings', () => {
     });
 
     it.each([
-        ['generalFontSize', 'large'], ['generalFontSize', 'calc(1em + 2px)'], ['generalFontSize', '1.2vw'],
+        ['generalFontSize', 'large'], ['generalFontSize', 'calc(1rem + 2px)'], ['generalFontSize', '1.2vw'],
+        ['headerFontSize', 'calc(1em + 2px)'], ['lineHeight', 'calc(100% + 2px)'],
         ['headerFontSize', 'var(--h3-size)'], ['lineHeight', 'normal'], ['generalFont', 'var(--x, Inter)'],
     ])('keeps a saved %s of %s', (key, value) => {
         expect(parseSettings({ [key]: value })).toMatchObject({ settings: { [key]: value }, rejected: [] });
@@ -40,6 +41,8 @@ describe('parseSettings', () => {
     });
 
     it.each([
+        // Views nest, so these would multiply
+        ['generalFontSize', 'calc(1.2em)'], ['generalFontSize', 'calc(1px + 1.EM)'], ['generalFontSize', 'calc(120%)'],
         ['generalFontSize', '16'], ['generalFontSize', '0px'], ['generalFontSize', 'calc(16px'], ['generalFontSize', 'calc(1px /* )'],
         ['headerTitleSize', '110%'], ['headerTitleSize', '0'], ['lineHeight', '1.'], ['lineHeight', '-1'],
         ['generalFont', '"Inter'], ['generalFont', 'Inter;'], ['generalFont', 'Inter }'], ['generalFont', 'a /*'],

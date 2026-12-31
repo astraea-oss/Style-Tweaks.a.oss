@@ -15,6 +15,9 @@ const HEADINGS = [2, 1.5, 1.25, 1.1, 1, 0.9].map((size, index) => {
     };
 });
 const FILE_TITLE = '.inline-title';
+const HEADING_SELECTORS = HEADINGS.flatMap(h => [h.reading, h.line, h.text]);
+/** Only the places that need a size of their own. Other heading text has the size of its line. */
+const sizedSelectors = (h: typeof HEADINGS[number]) => [h.reading, h.line, h.looseText];
 
 export function buildCSS(settings: AstraeaSettings): string {
     const css: string[] = [];
@@ -111,7 +114,7 @@ body {
     }
 
     // Headers & Titles
-    const everyHeading = [...HEADINGS.flatMap(h => [h.reading, h.line, h.text]), FILE_TITLE].join(',\n');
+    const everyHeading = [...HEADING_SELECTORS, FILE_TITLE].join(',\n');
 
     if (settings.headerTitleColor) {
         css.push(`${everyHeading} {
@@ -139,10 +142,10 @@ body {
     if (!settings.enableHeaderSizing) {
         // Every heading, and the file title, gets one size
         const size = settings.headerFontSize || '1em';
-        css.push(`${HEADINGS.flatMap(h => [h.reading, h.line, h.looseText]).join(',\n')} {
+        css.push(`${HEADINGS.flatMap(sizedSelectors).join(',\n')} {
     font-size: ${size} !important;
 }
-${HEADINGS.flatMap(h => [h.reading, h.line, h.text]).join(',\n')} {
+${HEADING_SELECTORS.join(',\n')} {
     line-height: inherit !important;
 }
 ${HEADINGS.map(h => h.reading).join(',\n')} {
@@ -154,9 +157,7 @@ ${FILE_TITLE} {
 }`);
     } else if (settings.headerTitleSize) {
         for (const h of HEADINGS) {
-            css.push(`${h.reading},
-${h.line},
-${h.looseText} {
+            css.push(`${sizedSelectors(h).join(',\n')} {
     font-size: calc(${h.size}em * ${settings.headerTitleSize}) !important;
 }`);
         }
@@ -331,7 +332,8 @@ ${h.looseText} {
     overflow: auto hidden !important;
 }
 
-/* So would a callout. One with a table must keep scrolling sideways */
+/* A callout that hides overflow would also stop the badge from following the page.
+   One with a table must keep scrolling sideways */
 .callout:has(.astraea-has-badge):not(:has(table)),
 .callout:has(.astraea-has-badge):not(:has(table)) > .callout-content {
     overflow: clip;

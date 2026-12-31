@@ -44,9 +44,9 @@ export class AstraeaSettingTab extends PluginSettingTab {
             );
 
         containerEl.createEl('h3', { text: 'App Styling' });
-        this.addTextRow('generalFontSize', 'Base font size for text (e.g., 16px, or 1.2em for 1.2 times Obsidian\'s font size, leave empty for default)', 'e.g., 16px');
+        this.addTextRow('generalFontSize', 'Base font size for text (e.g., 16px, or 1.2em for 1.2 times Obsidian\'s font size). Clear it to use Obsidian\'s own size.', 'e.g., 16px');
         this.addColorRow('generalFontColor', 'Default text color for all content', '#000000');
-        this.addTextRow('generalFont', 'Font family for the entire app (leave empty for default)', 'e.g., Inter, Roboto, Arial');
+        this.addTextRow('generalFont', 'Font family for the entire app. Clear it to use Obsidian\'s own fonts.', 'e.g., Inter, Roboto, Arial');
         this.addColorRow('backgroundPrimary', 'Main background color', '#ffffff');
         this.addColorRow('backgroundSecondary', 'Secondary background color (sidebars, etc.)', '#f5f5f5');
         this.addColorRow('borderColor', 'Color for borders and dividers', '#e0e0e0');
@@ -55,10 +55,10 @@ export class AstraeaSettingTab extends PluginSettingTab {
 
         containerEl.createEl('h3', { text: 'Headers & Titles' });
         this.addColorRow('headerTitleColor', 'Color for all headers (h1-h6) and file title', '#000000');
-        this.addTextRow('headerTitleFont', 'Font family for headers and file title (leave empty for default)', 'e.g., Georgia, Times New Roman');
-        this.addTextRow('headerFontSize', 'Font size for all headers when sizing is disabled (e.g., 18px, 1.2em, leave empty for body text size)', 'e.g., 18px');
+        this.addTextRow('headerTitleFont', 'Font family for headers and file title. Clear it to use Obsidian\'s own font.', 'e.g., Georgia, Times New Roman');
+        this.addTextRow('headerFontSize', 'Font size for all headers when sizing is disabled (e.g., 18px, 1.2em). Clear it to match body text.', 'e.g., 18px');
         this.addToggleRow('enableHeaderSizing', 'Make headers progressively larger (h1 biggest, h6 smallest). When off, all headers use the header font size above.');
-        this.addTextRow('headerTitleSize', 'Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%, leave empty for default)', 'e.g., 1.1');
+        this.addTextRow('headerTitleSize', 'Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%). Clear it to use Obsidian\'s own header sizes.', 'e.g., 1.1');
 
         new Setting(containerEl)
             .setName(SETTING_NAMES.headerFontWeight)
@@ -96,7 +96,7 @@ export class AstraeaSettingTab extends PluginSettingTab {
         this.addToggleRow('showCodeBlockBadge', 'Show the language of each code block in its corner, in every view. Click the badge to copy the code.');
 
         containerEl.createEl('h3', { text: 'Typography' });
-        this.addTextRow('lineHeight', 'Line height for text (e.g., 1.6, leave empty for default)', 'e.g., 1.6');
+        this.addTextRow('lineHeight', 'Line height for text (e.g., 1.6). Clear it to use Obsidian\'s own line height.', 'e.g., 1.6');
     }
 
     hide(): void {
@@ -159,7 +159,7 @@ export class AstraeaSettingTab extends PluginSettingTab {
                 text.inputEl.setAttribute('aria-invalid', String(value === null));
                 text.inputEl.style.borderColor = value === null ? 'var(--text-error)' : '';
                 problem.setText(value === null
-                    ? `This value can't be used. Still using ${current || 'the default'}.`
+                    ? `This value can't be used. ${current ? `Still using ${current}.` : 'This setting is still unset.'}`
                     : '');
 
                 if (value === null) this.pendingEdits.delete(key);

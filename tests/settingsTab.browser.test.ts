@@ -70,3 +70,14 @@ it('imports what it can and names what it could not', async () => {
     expect(settings).toMatchObject({ lineHeight: '', borderColor: '#112233' });
     expect(notices[0]).toContain('Line height');
 });
+
+it('replaces every setting when importing, also those the file leaves out', async () => {
+    await row('Border color').locator('input').fill('#112233');
+    await importFile('{"lineHeight":"1.6"}');
+    expect((await state()).settings).toMatchObject({ lineHeight: '1.6', borderColor: '' });
+});
+
+it('says that a setting is still unset when the first value typed is unusable', async () => {
+    await row('Line height').locator('input').fill('1.5x');
+    expect(await row('Line height').textContent()).toContain('This setting is still unset.');
+});
