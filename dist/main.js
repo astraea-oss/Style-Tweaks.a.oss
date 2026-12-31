@@ -62,6 +62,19 @@ var DEFAULT_SETTINGS = {
   // Typography
   lineHeight: ""
 };
+var COLOR_KEYS = [
+  "generalFontColor",
+  "backgroundPrimary",
+  "backgroundSecondary",
+  "borderColor",
+  "highlightColor",
+  "headerTitleColor",
+  "internalLinkColor",
+  "externalLinkColor",
+  "codeBlockBgColor",
+  "backtickFont",
+  "backtickBg"
+];
 var SETTING_NAMES = {
   pluginEnabled: "Enable plugin",
   generalFontSize: "General font size",
@@ -104,30 +117,22 @@ var isComputed = matches(`${VARIABLE}|calc\\((?:[\\w.%+ -]|[*/](?![*/]))+\\)`);
 var isSizeName = matches("(?:x{1,2}-)?small|medium|(?:x{1,3}-)?large");
 var isMultiplier = (value) => isNumber(value) && Number(value) > 0;
 var isSize = (value) => isLength(value) && parseFloat(value) > 0 || isComputed(value) || isSizeName(value);
+var isColorKey = (key) => COLOR_KEYS.includes(key);
 var TEXT_RULES = {
-  generalFontSize: isSize,
-  generalFontColor: isColor,
+  // Views nest, so em and % would multiply. By themselves they are converted, but not inside a sum
+  generalFontSize: (value) => isSize(value) && !/^calc.*[\d.](?:em|%)/i.test(value),
   generalFont: isFont,
-  backgroundPrimary: isColor,
-  backgroundSecondary: isColor,
-  borderColor: isColor,
-  highlightColor: isColor,
-  headerTitleColor: isColor,
   headerTitleFont: isFont,
   headerFontSize: isSize,
   headerTitleSize: isMultiplier,
   headerFontWeight: isWeight,
-  internalLinkColor: isColor,
-  externalLinkColor: isColor,
-  codeBlockBgColor: isColor,
-  backtickFont: isColor,
-  backtickBg: isColor,
   lineHeight: (value) => value === "normal" || isMultiplier(value) || isSize(value) && !isSizeName(value)
 };
 function parseTextValue(key, raw) {
   if (typeof raw !== "string" && typeof raw !== "number") return null;
   const value = String(raw).trim();
-  return value === "" || TEXT_RULES[key](value) ? value : null;
+  const isUsable = isColorKey(key) ? isColor : TEXT_RULES[key];
+  return value === "" || isUsable(value) ? value : null;
 }
 function parseSettings(raw) {
   const settings = { ...DEFAULT_SETTINGS };
@@ -174,9 +179,9 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
       (button) => button.setButtonText("Reset to defaults").setWarning().onClick(() => this.resetSettings())
     );
     containerEl.createEl("h3", { text: "App Styling" });
-    this.addTextRow("generalFontSize", "Base font size for text (e.g., 16px, or 1.2em for 1.2 times Obsidian's font size, leave empty for default)", "e.g., 16px");
+    this.addTextRow("generalFontSize", "Base font size for text (e.g., 16px, or 1.2em for 1.2 times Obsidian's font size). Clear it to use Obsidian's own size.", "e.g., 16px");
     this.addColorRow("generalFontColor", "Default text color for all content", "#000000");
-    this.addTextRow("generalFont", "Font family for the entire app (leave empty for default)", "e.g., Inter, Roboto, Arial");
+    this.addTextRow("generalFont", "Font family for the entire app. Clear it to use Obsidian's own fonts.", "e.g., Inter, Roboto, Arial");
     this.addColorRow("backgroundPrimary", "Main background color", "#ffffff");
     this.addColorRow("backgroundSecondary", "Secondary background color (sidebars, etc.)", "#f5f5f5");
     this.addColorRow("borderColor", "Color for borders and dividers", "#e0e0e0");
@@ -184,10 +189,10 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
     this.addToggleRow("indentText", "Add single-space indent to regular text (excludes headers and code blocks)");
     containerEl.createEl("h3", { text: "Headers & Titles" });
     this.addColorRow("headerTitleColor", "Color for all headers (h1-h6) and file title", "#000000");
-    this.addTextRow("headerTitleFont", "Font family for headers and file title (leave empty for default)", "e.g., Georgia, Times New Roman");
-    this.addTextRow("headerFontSize", "Font size for all headers when sizing is disabled (e.g., 18px, 1.2em, leave empty for body text size)", "e.g., 18px");
+    this.addTextRow("headerTitleFont", "Font family for headers and file title. Clear it to use Obsidian's own font.", "e.g., Georgia, Times New Roman");
+    this.addTextRow("headerFontSize", "Font size for all headers when sizing is disabled (e.g., 18px, 1.2em). Clear it to match body text.", "e.g., 18px");
     this.addToggleRow("enableHeaderSizing", "Make headers progressively larger (h1 biggest, h6 smallest). When off, all headers use the header font size above.");
-    this.addTextRow("headerTitleSize", "Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%, leave empty for default)", "e.g., 1.1");
+    this.addTextRow("headerTitleSize", "Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%). Clear it to use Obsidian's own header sizes.", "e.g., 1.1");
     new import_obsidian.Setting(containerEl).setName(SETTING_NAMES.headerFontWeight).setDesc("Font weight for headers").addDropdown(
       (dropdown) => dropdown.addOption("normal", "Normal").addOption("bold", "Bold").addOption("100", "100 (Thin)").addOption("200", "200").addOption("300", "300 (Light)").addOption("400", "400 (Normal)").addOption("500", "500 (Medium)").addOption("600", "600 (Semi-bold)").addOption("700", "700 (Bold)").addOption("800", "800").addOption("900", "900 (Black)").setValue(this.plugin.settings.headerFontWeight).onChange(async (value) => {
         this.plugin.settings.headerFontWeight = value;
@@ -205,7 +210,7 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
     containerEl.createEl("h3", { text: "Code Block Cosmetics" });
     this.addToggleRow("showCodeBlockBadge", "Show the language of each code block in its corner, in every view. Click the badge to copy the code.");
     containerEl.createEl("h3", { text: "Typography" });
-    this.addTextRow("lineHeight", "Line height for text (e.g., 1.6, leave empty for default)", "e.g., 1.6");
+    this.addTextRow("lineHeight", "Line height for text (e.g., 1.6). Clear it to use Obsidian's own line height.", "e.g., 1.6");
   }
   hide() {
     void this.savePendingEdits();
@@ -251,7 +256,7 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
           const current = this.plugin.settings[key];
           text.inputEl.setAttribute("aria-invalid", String(value === null));
           text.inputEl.style.borderColor = value === null ? "var(--text-error)" : "";
-          problem.setText(value === null ? `This value can't be used. Still using ${current || "the default"}.` : "");
+          problem.setText(value === null ? `This value can't be used. ${current ? `Still using ${current}.` : "This setting is still unset."}` : "");
           if (value === null) this.pendingEdits.delete(key);
           else this.pendingEdits.set(key, value);
           window.clearTimeout(this.pauseTimer);
@@ -357,6 +362,8 @@ var HEADINGS = [2, 1.5, 1.25, 1.1, 1, 0.9].map((size, index) => {
   };
 });
 var FILE_TITLE = ".inline-title";
+var HEADING_SELECTORS = HEADINGS.flatMap((h) => [h.reading, h.line, h.text]);
+var sizedSelectors = (h) => [h.reading, h.line, h.looseText];
 function buildCSS(settings) {
   const css = [];
   if (settings.generalFontSize) {
@@ -436,7 +443,7 @@ body {
 }
         `);
   }
-  const everyHeading = [...HEADINGS.flatMap((h) => [h.reading, h.line, h.text]), FILE_TITLE].join(",\n");
+  const everyHeading = [...HEADING_SELECTORS, FILE_TITLE].join(",\n");
   if (settings.headerTitleColor) {
     css.push(`${everyHeading} {
     color: ${settings.headerTitleColor} !important;
@@ -457,10 +464,10 @@ body {
 }`);
   if (!settings.enableHeaderSizing) {
     const size = settings.headerFontSize || "1em";
-    css.push(`${HEADINGS.flatMap((h) => [h.reading, h.line, h.looseText]).join(",\n")} {
+    css.push(`${HEADINGS.flatMap(sizedSelectors).join(",\n")} {
     font-size: ${size} !important;
 }
-${HEADINGS.flatMap((h) => [h.reading, h.line, h.text]).join(",\n")} {
+${HEADING_SELECTORS.join(",\n")} {
     line-height: inherit !important;
 }
 ${HEADINGS.map((h) => h.reading).join(",\n")} {
@@ -472,9 +479,7 @@ ${FILE_TITLE} {
 }`);
   } else if (settings.headerTitleSize) {
     for (const h of HEADINGS) {
-      css.push(`${h.reading},
-${h.line},
-${h.looseText} {
+      css.push(`${sizedSelectors(h).join(",\n")} {
     font-size: calc(${h.size}em * ${settings.headerTitleSize}) !important;
 }`);
     }
@@ -640,7 +645,8 @@ ${h.looseText} {
     overflow: auto hidden !important;
 }
 
-/* So would a callout. One with a table must keep scrolling sideways */
+/* A callout that hides overflow would also stop the badge from following the page.
+   One with a table must keep scrolling sideways */
 .callout:has(.astraea-has-badge):not(:has(table)),
 .callout:has(.astraea-has-badge):not(:has(table)) > .callout-content {
     overflow: clip;
@@ -685,57 +691,120 @@ var import_view = require("@codemirror/view");
 var import_obsidian2 = require("obsidian");
 
 // src/Features/codeFences.ts
+var TAB_SIZE = 4;
 var OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(?:\[.\]\s+)?(`{3,}|~{3,})(.*)$/;
 var CLOSING = /^ {0,3}(`{3,}|~{3,})\s*$/;
-var LIST_ITEM = /^[\s>]*(?:[-*+]|\d+[.)])\s/;
+var LIST_MARKERS = /^\s*(?:(?:[-*+]|\d+[.)])(?:\s+|$))+/;
 var INDENTED_CODE = /^(?: {4}| {0,3}\t)/;
+var ENDS_LIST = /^\s*(?:```|~~~|#{1,6}(?:\s|$)|([-*_])(?: *\1){2,} *$|%%[^%]*$|(?:[-*+]|\d+[.)])(?:\s|$))/;
+var ENDS_QUOTE = /^\s*(?:```|~~~|#{1,6}(?:\s|$)|([-*_])(?: *\1){2,} *$|%%[^%]*$|(?:[-*+]|1[.)])(?:\s|$)|<[a-z/!?])|^(?: {4}| {0,3}\t)\s*\S/i;
 function parseLanguage(info) {
   var _a, _b;
   return (_b = (_a = info.trim().match(/^[^\s{`]+/)) == null ? void 0 : _a[0]) != null ? _b : "";
 }
 function findCodeBlocks(lines) {
-  var _a;
+  var _a, _b;
   const blocks = [];
   let open = null;
-  let number = 0;
-  let inList = false;
+  let lineNumber = 0;
+  let quotes = 0;
+  let itemColumns = [];
+  const endEarly = ({ block, lastText }) => {
+    block.lastLine = lastText;
+  };
   for (const line of lines) {
-    number++;
+    lineNumber++;
     if (open) {
-      const leftQuote = open.block.prefix.includes(">") && !/^\s*>/.test(line);
-      if (!leftQuote) {
-        open.block.lastLine = number;
-        const closing = (_a = stripPrefix(line, open.block.prefix).match(CLOSING)) == null ? void 0 : _a[1];
+      const { found: found2, text: text2 } = stripQuotes(line, open.quotes);
+      const blank = !text2.trim();
+      if (found2 < open.quotes && (blank || ENDS_QUOTE.test(text2))) {
+        endEarly(open);
+        open = null;
+      } else {
+        const closing = (_a = stripColumns(text2, columnsOf(open.block.prefix)).text.match(CLOSING)) == null ? void 0 : _a[1];
         if (closing && closing[0] === open.fence[0] && closing.length >= open.fence.length) {
+          open.block.lastLine = lineNumber;
           open.block.closed = true;
           open = null;
+          continue;
         }
-        continue;
+        if (!open.leftList && !blank && indentOf(text2) < open.itemColumn) {
+          open.leftList = open.lastText < lineNumber - 1 || ENDS_LIST.test(text2);
+        }
+        if (!open.leftList) {
+          open.block.lastLine = lineNumber;
+          if (!blank) open.lastText = lineNumber;
+          continue;
+        }
       }
-      open = null;
     }
-    if (LIST_ITEM.test(line)) inList = true;
-    else if (/^\S/.test(line)) inList = false;
-    if (!inList && INDENTED_CODE.test(line)) continue;
+    const { found, text } = stripQuotes(line, Infinity);
+    if (found !== quotes) itemColumns = [];
+    quotes = found;
+    const markers = (_b = text.match(LIST_MARKERS)) == null ? void 0 : _b[0];
+    if (markers) {
+      const start = indentOf(markers);
+      itemColumns = itemColumns.filter((column2) => column2 <= start);
+      itemColumns.push(columnsOf(markers));
+    } else if (/^\S/.test(text)) itemColumns = [];
+    if (itemColumns.length === 0 && INDENTED_CODE.test(text)) continue;
     const opening = line.match(OPENING);
     if (!opening) continue;
     const [, prefix, fence, info] = opening;
     if (fence[0] === "`" && info.includes("`")) continue;
-    const block = { language: parseLanguage(info), firstLine: number, lastLine: number, closed: false, prefix };
+    if (open) endEarly(open);
+    const block = { language: parseLanguage(info), firstLine: lineNumber, lastLine: lineNumber, closed: false, prefix };
     blocks.push(block);
-    open = { block, fence };
+    const column = columnsOf(prefix);
+    open = {
+      block,
+      fence,
+      quotes: prefix.split(">").length - 1,
+      itemColumn: Math.max(0, ...itemColumns.filter((item) => item <= column)),
+      lastText: lineNumber,
+      leftList: false
+    };
   }
+  if (open == null ? void 0 : open.leftList) endEarly(open);
   return blocks;
 }
-function stripPrefix(line, prefix) {
-  const quotes = prefix.split(">").length - 1;
-  let indent = prefix.slice(prefix.lastIndexOf(">") + 1).length;
-  for (let i = 0; i < quotes; i++) line = line.replace(/^\s*>/, "");
-  if (quotes > 0) {
-    line = line.replace(/^ /, "");
-    indent = Math.max(0, indent - 1);
+function readCode({ firstLine, lastLine, closed, prefix }, readLine) {
+  const lines = [];
+  for (let n = firstLine + 1; n <= lastLine; n++) {
+    lines.push(stripQuotes(readLine(n), prefix.split(">").length - 1).text);
   }
-  return line.replace(new RegExp(`^\\s{0,${indent}}`), "");
+  const column = columnsOf(prefix);
+  const stripped = lines.map((line) => stripColumns(line, column));
+  const listTabs = stripped.every(({ text, tabRest }) => tabRest > 0 || !text.trim());
+  return stripped.slice(0, closed ? -1 : void 0).map(({ text, tabRest }) => listTabs ? text : " ".repeat(tabRest) + text).join("\n");
+}
+function stripQuotes(line, count) {
+  let found = 0;
+  for (; found < count; found++) {
+    const mark = line.match(/^\s*> ?/);
+    if (!mark) break;
+    line = line.slice(mark[0].length);
+  }
+  return { found, text: line };
+}
+function stripColumns(text, column) {
+  let at = 0;
+  let i = 0;
+  for (; at < column && (text[i] === " " || text[i] === "	"); i++) {
+    at += text[i] === "	" ? TAB_SIZE - at % TAB_SIZE : 1;
+  }
+  return { text: text.slice(i), tabRest: Math.max(0, at - column) };
+}
+function columnsOf(prefix) {
+  const quote = prefix.lastIndexOf(">");
+  const text = quote < 0 ? prefix : prefix.slice(quote + 1).replace(/^ /, "");
+  let column = 0;
+  for (const char of text) column += char === "	" ? TAB_SIZE - column % TAB_SIZE : 1;
+  return column;
+}
+function indentOf(text) {
+  var _a, _b;
+  return columnsOf((_b = (_a = text.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "");
 }
 
 // src/Features/languageBadge.ts
@@ -768,7 +837,7 @@ var LanguageBadges = class {
     });
   }
 };
-function createRail(doc, readCode) {
+function createRail(doc, readCode2) {
   const rail = doc.createElement("div");
   rail.className = "astraea-badge-rail";
   const badge = doc.createElement("button");
@@ -780,7 +849,7 @@ function createRail(doc, readCode) {
     event.preventDefault();
     event.stopPropagation();
     try {
-      await ((_a = badge.ownerDocument.defaultView) != null ? _a : window).navigator.clipboard.writeText(readCode());
+      await ((_a = badge.ownerDocument.defaultView) != null ? _a : window).navigator.clipboard.writeText(readCode2());
       new import_obsidian2.Notice("Copied to your clipboard");
     } catch (err) {
       console.error("Failed to copy code:", err);
@@ -791,7 +860,7 @@ function createRail(doc, readCode) {
   return { rail, badge };
 }
 var DRAWN_WITHOUT_POST_PROCESSORS = ".cm-preview-code-block, .cm-html-embed";
-var labelledBlocks = /* @__PURE__ */ new Set();
+var badgedBlocks = /* @__PURE__ */ new Set();
 function addRenderedBadges(el) {
   el.querySelectorAll('pre > code[class*="language-"]').forEach((code) => {
     var _a, _b;
@@ -808,24 +877,38 @@ function addRenderedBadges(el) {
     scroller.className = "astraea-code-scroller";
     code.replaceWith(scroller);
     scroller.appendChild(code);
-    new MutationObserver(() => {
-      pre.classList.add(...Array.from(scroller.classList).filter((name) => name.startsWith("language-")));
-    }).observe(scroller, { attributeFilter: ["class"] });
     pre.classList.add("astraea-has-badge");
     pre.appendChild(rail);
-    labelledBlocks.add(new WeakRef(pre));
+    const observer = new MutationObserver(() => {
+      var _a2;
+      pre.classList.add(...Array.from(scroller.classList).filter((name) => name.startsWith("language-")));
+      if (scroller.parentElement === pre && code.parentElement === scroller) return;
+      observer.disconnect();
+      const replacedBlock = scroller.parentElement !== pre && rail.parentElement === pre;
+      removeRenderedBadge(pre);
+      if (replacedBlock) {
+        (_a2 = pre.querySelector(":scope > .copy-code-button")) == null ? void 0 : _a2.remove();
+        pre.replaceWith(...Array.from(pre.childNodes));
+      }
+    });
+    observer.observe(scroller, { attributeFilter: ["class"], childList: true });
+    observer.observe(pre, { childList: true });
+    badgedBlocks.add(new WeakRef(pre));
   });
 }
 function removeRenderedBadges() {
-  labelledBlocks.forEach((block) => {
-    var _a;
+  badgedBlocks.forEach((block) => {
     const pre = block.deref();
-    pre == null ? void 0 : pre.classList.remove("astraea-has-badge");
-    (_a = pre == null ? void 0 : pre.querySelector(".astraea-badge-rail")) == null ? void 0 : _a.remove();
-    const scroller = pre == null ? void 0 : pre.querySelector(".astraea-code-scroller");
-    scroller == null ? void 0 : scroller.replaceWith(...Array.from(scroller.childNodes));
+    if (pre) removeRenderedBadge(pre);
   });
-  labelledBlocks.clear();
+  badgedBlocks.clear();
+}
+function removeRenderedBadge(pre) {
+  var _a;
+  pre.classList.remove("astraea-has-badge");
+  (_a = pre.querySelector(":scope > .astraea-badge-rail")) == null ? void 0 : _a.remove();
+  const scroller = pre.querySelector(":scope > .astraea-code-scroller");
+  scroller == null ? void 0 : scroller.replaceWith(...Array.from(scroller.childNodes));
 }
 var EditorBadges = class {
   constructor(view) {
@@ -836,12 +919,12 @@ var EditorBadges = class {
     this.layer.className = "astraea-badge-layer";
     this.blocks = this.findBlocks();
     this.place();
-    this.labelRenderedBlocks();
+    this.badgeRenderedBlocks();
   }
   update(update) {
     if (update.docChanged) this.blocks = this.findBlocks();
     if (update.docChanged || update.viewportChanged || update.geometryChanged) this.place();
-    this.labelRenderedBlocks();
+    this.badgeRenderedBlocks();
   }
   destroy() {
     this.destroyed = true;
@@ -854,7 +937,7 @@ var EditorBadges = class {
    * Live Preview draws a callout once and keeps that element, even while it is out of
    * the page, so one drawn while badges were off can turn up after any update.
    */
-  labelRenderedBlocks() {
+  badgeRenderedBlocks() {
     this.view.requestMeasure({
       key: this.layer,
       read: () => void 0,
@@ -899,7 +982,10 @@ var EditorBadges = class {
     while (this.rails.length > placements.length) (_a = this.rails.pop()) == null ? void 0 : _a.rail.remove();
     placements.forEach(({ block, top, left, width, height }, i) => {
       if (!this.rails[i]) {
-        const created = createRail(this.layer.ownerDocument, () => this.readCode(this.rails[i].block));
+        const created = createRail(this.layer.ownerDocument, () => {
+          const { doc } = this.view.state;
+          return readCode(this.rails[i].block, (n) => doc.line(n).text);
+        });
         created.badge.tabIndex = -1;
         this.layer.appendChild(created.rail);
         this.rails[i] = { ...created, block };
@@ -914,14 +1000,6 @@ var EditorBadges = class {
         height: `${height}px`
       });
     });
-  }
-  readCode({ firstLine, lastLine, closed, prefix }) {
-    const { doc } = this.view.state;
-    const lines = [];
-    for (let n = firstLine + 1; n <= (closed ? lastLine - 1 : lastLine); n++) {
-      lines.push(stripPrefix(doc.line(n).text, prefix));
-    }
-    return lines.join("\n");
   }
 };
 var editorBadges = import_view.ViewPlugin.fromClass(EditorBadges);

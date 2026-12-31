@@ -2,7 +2,7 @@ import type { Extension } from '@codemirror/state';
 import { BlockType, EditorView, ViewPlugin, ViewUpdate } from '@codemirror/view';
 import { MarkdownView, Notice, Plugin } from 'obsidian';
 import type { AstraeaSettings } from '../settings';
-import { CodeBlock, findCodeBlocks, parseLanguage, stripPrefix } from './codeFences';
+import { CodeBlock, findCodeBlocks, parseLanguage, readCode } from './codeFences';
 
 /**
  * Shows the language badge on code blocks in every view. Create it once while
@@ -78,7 +78,7 @@ function createRail(doc: Document, readCode: () => string): { rail: HTMLElement;
 const DRAWN_WITHOUT_POST_PROCESSORS = '.cm-preview-code-block, .cm-html-embed';
 
 /** Every block given a badge. Searching the page would miss callouts that are scrolled out of it. */
-const labelledBlocks = new Set<WeakRef<HTMLElement>>();
+const badgedBlocks = new Set<WeakRef<HTMLElement>>();
 
 function addRenderedBadges(el: HTMLElement): void {
     el.querySelectorAll<HTMLElement>('pre > code[class*="language-"]').forEach((code) => {
@@ -96,25 +96,41 @@ function addRenderedBadges(el: HTMLElement): void {
         scroller.className = 'astraea-code-scroller';
         code.replaceWith(scroller);
         scroller.appendChild(code);
-        // Obsidian may highlight the code after this, and marks the pre around it with the language
-        new MutationObserver(() => {
-            pre.classList.add(...Array.from(scroller.classList).filter(name => name.startsWith('language-')));
-        }).observe(scroller, { attributeFilter: ['class'] });
         pre.classList.add('astraea-has-badge');
         pre.appendChild(rail);
-        labelledBlocks.add(new WeakRef(pre));
+        const observer = new MutationObserver(() => {
+            // Obsidian may highlight the code after this, and marks the pre around it with the language
+            pre.classList.add(...Array.from(scroller.classList).filter(name => name.startsWith('language-')));
+            if (scroller.parentElement === pre && code.parentElement === scroller) return;
+            observer.disconnect();
+            // Badges were turned off, or another plugin has replaced the code
+            const replacedBlock = scroller.parentElement !== pre && rail.parentElement === pre;
+            removeRenderedBadge(pre);
+            // It took the scroller for the block around the code, so what it did to that is meant for the block
+            if (replacedBlock) {
+                pre.querySelector(':scope > .copy-code-button')?.remove();
+                pre.replaceWith(...Array.from(pre.childNodes));
+            }
+        });
+        observer.observe(scroller, { attributeFilter: ['class'], childList: true });
+        observer.observe(pre, { childList: true });
+        badgedBlocks.add(new WeakRef(pre));
     });
 }
 
 function removeRenderedBadges(): void {
-    labelledBlocks.forEach((block) => {
+    badgedBlocks.forEach((block) => {
         const pre = block.deref();
-        pre?.classList.remove('astraea-has-badge');
-        pre?.querySelector('.astraea-badge-rail')?.remove();
-        const scroller = pre?.querySelector('.astraea-code-scroller');
-        scroller?.replaceWith(...Array.from(scroller.childNodes));
+        if (pre) removeRenderedBadge(pre);
     });
-    labelledBlocks.clear();
+    badgedBlocks.clear();
+}
+
+function removeRenderedBadge(pre: HTMLElement): void {
+    pre.classList.remove('astraea-has-badge');
+    pre.querySelector(':scope > .astraea-badge-rail')?.remove();
+    const scroller = pre.querySelector(':scope > .astraea-code-scroller');
+    scroller?.replaceWith(...Array.from(scroller.childNodes));
 }
 
 // Source Mode and Live Preview
@@ -132,13 +148,13 @@ class EditorBadges {
         this.layer.className = 'astraea-badge-layer';
         this.blocks = this.findBlocks();
         this.place();
-        this.labelRenderedBlocks();
+        this.badgeRenderedBlocks();
     }
 
     update(update: ViewUpdate): void {
         if (update.docChanged) this.blocks = this.findBlocks();
         if (update.docChanged || update.viewportChanged || update.geometryChanged) this.place();
-        this.labelRenderedBlocks();
+        this.badgeRenderedBlocks();
     }
 
     destroy(): void {
@@ -154,7 +170,7 @@ class EditorBadges {
      * Live Preview draws a callout once and keeps that element, even while it is out of
      * the page, so one drawn while badges were off can turn up after any update.
      */
-    private labelRenderedBlocks(): void {
+    private badgeRenderedBlocks(): void {
         this.view.requestMeasure({
             key: this.layer,
             read: () => undefined,
@@ -210,7 +226,10 @@ class EditorBadges {
 
         placements.forEach(({ block, top, left, width, height }, i) => {
             if (!this.rails[i]) {
-                const created = createRail(this.layer.ownerDocument, () => this.readCode(this.rails[i].block));
+                const created = createRail(this.layer.ownerDocument, () => {
+                    const { doc } = this.view.state;
+                    return readCode(this.rails[i].block, n => doc.line(n).text);
+                });
                 created.badge.tabIndex = -1;
                 this.layer.appendChild(created.rail);
                 this.rails[i] = { ...created, block };
@@ -222,15 +241,6 @@ class EditorBadges {
                 top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${height}px`,
             });
         });
-    }
-
-    private readCode({ firstLine, lastLine, closed, prefix }: CodeBlock): string {
-        const { doc } = this.view.state;
-        const lines: string[] = [];
-        for (let n = firstLine + 1; n <= (closed ? lastLine - 1 : lastLine); n++) {
-            lines.push(stripPrefix(doc.line(n).text, prefix));
-        }
-        return lines.join('\n');
     }
 }
 

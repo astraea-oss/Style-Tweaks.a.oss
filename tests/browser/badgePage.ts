@@ -6,7 +6,7 @@ import { MarkdownView, notices, Plugin } from './fakeObsidian';
 const longCode = Array.from({ length: 300 }, (_, i) => `line ${i};`).join('\n');
 const callout = '> [!note]\n> ```css\n> a\n> ```';
 const query = '```query\ntag\n```';
-const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\n# Heading\n\`\`\`go\n\`\`\`\n\nend\n\n${query}\n`;
+const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\n> ~~~ruby\n> d\n>   e\n> ~~~\n\n# Heading\n\`\`\`go\n\`\`\`\n\nend\n\n${query}\n`;
 
 document.body.innerHTML = `
     <style>
@@ -55,7 +55,7 @@ class Query extends WidgetType {
     }
 }
 const calloutAt = note.indexOf(callout);
-const redraw = StateEffect.define<{ fold: boolean }>();
+const setFolded = StateEffect.define<{ fold: boolean }>();
 const queryAt = note.indexOf(query);
 const drawn = (fold: boolean): DecorationSet => Decoration.set([
     Decoration.replace({ widget: drawnCallout, block: true }).range(calloutAt, calloutAt + callout.length),
@@ -65,7 +65,7 @@ const drawn = (fold: boolean): DecorationSet => Decoration.set([
 const drawnField = StateField.define<DecorationSet>({
     create: () => drawn(false),
     update: (value, tr) => {
-        const effect = tr.effects.find(e => e.is(redraw));
+        const effect = tr.effects.find(e => e.is(setFolded));
         return effect ? drawn(effect.value.fold) : value.map(tr.changes);
     },
     provide: field => EditorView.decorations.from(field),
@@ -98,19 +98,19 @@ app.workspace = {
     onLayoutReady: (run: () => void) => run(),
     updateOptions: () => view.dispatch({ effects: slot.reconfigure([...app.editorExtensions] as Extension[]) }),
     iterateAllLeaves: (run: (leaf: unknown) => void) => run({ view: new MarkdownView(document.body, renderReading) }),
-    // Rebuilds the decorations, which leaves callouts as they are
-    trigger: (name: string) => { if (name === 'post-processor-change') view.dispatch({ effects: redraw.of({ fold: false }) }); },
 };
 
 const copied: string[] = [];
-Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text); } } });
+/** The class of each code block that another plugin was given. */
+const foundBlocks: string[] = [];
+Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { if ((window as any).refuseCopy) throw new Error('refused'); copied.push(text); } } });
 
-const plugin = new (StyleTweaks as any)(app, null);
+let plugin = new (StyleTweaks as any)(app, null);
 const loaded = plugin.onload();
 
 Object.assign(window, {
-    note, view, copied, notices, longCode,
-    fold: () => view.dispatch({ effects: redraw.of({ fold: true }) }),
+    note, view, copied, notices, longCode, foundBlocks,
+    fold: () => view.dispatch({ effects: setFolded.of({ fold: true }) }),
     async update(changes: object) {
         await loaded;
         Object.assign(plugin.settings, changes);
@@ -118,12 +118,29 @@ Object.assign(window, {
     },
     calloutAt, calloutEnd: calloutAt + callout.length,
     unload: () => plugin.unload(),
-    /** Another plugin, loaded later, that draws `ts` blocks as something else. */
-    addDiagramPlugin() {
+    /** Starts Obsidian again with other saved settings. */
+    async restart(data: unknown) {
+        await loaded;
+        plugin.unload();
+        plugin = new (StyleTweaks as any)(app, data);
+        await plugin.onload();
+    },
+    /** Shows more rendered Markdown at the end of Reading View. */
+    render(html: string) {
+        const el = document.createElement('div');
+        el.id = 'rendered';
+        el.innerHTML = html;
+        reading.append(el);
+        process(el);
+    },
+    /** Another plugin, loaded later, that draws `ts` blocks as something else, perhaps after a delay. */
+    addDiagramPlugin(delay?: number) {
         new Plugin(app, null).registerMarkdownPostProcessor((el) => {
             el.querySelectorAll('code.language-ts').forEach((code) => {
-                const diagram = document.createElement('figure');
-                code.parentElement!.replaceWith(diagram);
+                foundBlocks.push(code.parentElement!.className);
+                const draw = () => code.parentElement!.replaceWith(document.createElement('figure'));
+                if (delay === undefined) draw();
+                else setTimeout(draw, delay);
             });
         });
     },

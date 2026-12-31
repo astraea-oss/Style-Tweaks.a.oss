@@ -63,7 +63,7 @@ it.each([['#editor', '.cm-scroller'], ['#reading', '#reading']])('stays in sight
 it('labels each block with a language, except those Live Preview draws itself', async () => {
     await update({ showCodeBlockBadge: true });
     await scroll('.cm-scroller', 1e6);
-    expect(await labels('.astraea-badge-layer')).toEqual(['ts', 'python', 'go']);
+    expect(await labels('.astraea-badge-layer')).toEqual(['ts', 'python', 'ruby', 'go']);
     expect(await labels('#editor .cm-content')).toEqual(['css']);
     expect(await labels('#reading')).toEqual(['ts', 'ts']);
 });
@@ -75,8 +75,9 @@ it('copies the code when clicked, wherever the block has been scrolled to', asyn
     await page.locator('#reading .astraea-lang-badge').first().click();
     await scroll('.cm-scroller', 1e6);
     await page.locator('#editor .astraea-lang-badge', { hasText: 'python' }).click();
+    await page.locator('#editor .astraea-lang-badge', { hasText: 'ruby' }).click();
     const { copied, longCode } = await page.evaluate(() => ({ copied: (window as any).copied, longCode: (window as any).longCode }));
-    expect(copied).toEqual([longCode, longCode, 'b = 1\n  c']);
+    expect(copied).toEqual([longCode, longCode, 'b = 1\n  c', 'd\n  e']);
 });
 
 it('stays in sight inside a long callout', async () => {
@@ -228,8 +229,128 @@ it('leaves the styling of inline code off code blocks', async () => {
 it('leaves blocks alone that another plugin draws as something else', async () => {
     await page.evaluate(() => (window as any).addDiagramPlugin());
     await update({ showCodeBlockBadge: true });
+    expect(await page.evaluate(() => (window as any).foundBlocks)).toEqual(['', '']); // As Obsidian made them
     expect(await page.locator('#reading figure').count()).toBe(2);
-    expect(await page.locator('#reading .astraea-has-badge').count()).toBe(0);
+    expect(await page.locator('#reading .astraea-has-badge, #reading pre figure').count()).toBe(0);
+});
+
+it.each([1, 200])('removes the badge of a block that another plugin replaces %d ms later', async (delay) => {
+    await page.evaluate(delay => (window as any).addDiagramPlugin(delay), delay);
+    for (const on of [true, false, true]) await update({ showCodeBlockBadge: on });
+    await page.waitForTimeout(300);
+    expect(await page.locator('#reading figure').count()).toBe(2);
+    expect(await page.locator('#reading .astraea-has-badge, #reading .astraea-lang-badge, #reading pre figure').count()).toBe(0);
+});
+
+it('removes the badge of a block that another plugin fills with something else later', async () => {
+    await update({ showCodeBlockBadge: true });
+    await page.evaluate(() => { document.querySelector('#reading pre')!.innerHTML = '<figure></figure>'; });
+    await settle();
+    expect(await page.locator('#reading pre').first().evaluate(pre => [pre.innerHTML, pre.className])).toEqual(['<figure></figure>', '']);
+});
+
+it('keeps one working badge on a callout however often badges are switched', async () => {
+    await scroll('.cm-scroller', 1e6);
+    await page.evaluate(async () => {
+        for (const on of [true, false, true, false, true]) await (window as any).update({ showCodeBlockBadge: on });
+    });
+    await settle();
+    expect(await labels('#editor section')).toEqual(['css']);
+    await page.locator('#editor section .astraea-lang-badge').click();
+    expect(await page.evaluate(() => (window as any).copied)).toEqual(['a']);
+});
+
+it.each(['.astraea-badge-layer', '#editor section'])('keeps the cursor in the note when a badge in %s is clicked', async (where) => {
+    await update({ showCodeBlockBadge: true });
+    await scroll('.cm-scroller', 1e6);
+    const cursor = () => page.evaluate(() => {
+        const { view } = window as any;
+        return [view.hasFocus, view.state.selection.main.head];
+    });
+    await page.evaluate(() => {
+        const { view, calloutAt } = window as any;
+        view.focus();
+        view.dispatch({ selection: { anchor: calloutAt - 1 } });
+    });
+    const before = await cursor();
+    expect(before[0]).toBe(true);
+    await page.locator(`${where} .astraea-lang-badge`).last().click();
+    expect(await cursor()).toEqual(before);
+});
+
+it('says whether the code was copied', async () => {
+    await update({ showCodeBlockBadge: true });
+    const badge = page.locator('#reading .astraea-lang-badge').first();
+    await badge.click();
+    await page.evaluate(() => { (window as any).refuseCopy = true; });
+    await badge.click();
+    expect(await page.evaluate(() => (window as any).notices)).toEqual(['Copied to your clipboard', 'The code could not be copied.']);
+});
+
+it('copies with the clipboard of the window the note was moved to', async () => {
+    await update({ showCodeBlockBadge: true });
+    const copied = await page.evaluate(async () => {
+        const popout = document.body.appendChild(document.createElement('iframe')).contentWindow as any;
+        const there: string[] = [];
+        Object.defineProperty(popout.navigator, 'clipboard', { value: { writeText: async (text: string) => { there.push(text); } } });
+        popout.document.body.append(document.querySelector('#reading')!);
+        popout.document.querySelector('.astraea-lang-badge').click();
+        await new Promise(done => setTimeout(done));
+        return { there, here: (window as any).copied, longCode: (window as any).longCode };
+    });
+    expect(copied).toMatchObject({ there: [copied.longCode], here: [] });
+});
+
+it("is tinted with the theme's accent color", async () => {
+    await update({ showCodeBlockBadge: true });
+    const tint = (accent: string) => page.evaluate((accent) => {
+        document.body.style.setProperty('--interactive-accent', accent);
+        document.body.style.setProperty('--code-background', '#000000');
+        const color = getComputedStyle(document.querySelector('#reading .astraea-lang-badge')!).backgroundColor;
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data].map(channel => channel > 0);
+    }, accent);
+    expect(await tint('#0000ff')).toEqual([false, false, true, true]);
+    expect(await tint('#00ff00')).toEqual([false, true, false, true]);
+});
+
+it('leaves badges out of print and PDF exports', async () => {
+    await update({ showCodeBlockBadge: true });
+    const badge = page.locator('#reading .astraea-lang-badge').first();
+    expect(await badge.isVisible()).toBe(true);
+    await page.emulateMedia({ media: 'print' });
+    expect(await badge.isVisible()).toBe(false);
+});
+
+it('lets a callout with a wide table keep scrolling sideways', async () => {
+    await update({ showCodeBlockBadge: true });
+    const scrolled = await page.evaluate(() => {
+        (window as any).render(`<div class="callout"><div class="callout-content">
+            <pre><code class="language-ts">a</code></pre><table style="width: 3000px"><tr><td>b</td></tr></table></div></div>`);
+        const content = document.querySelector('#rendered .callout-content')!;
+        content.scrollLeft = 100;
+        return content.scrollLeft;
+    });
+    expect(await labels('#rendered')).toEqual(['ts']);
+    expect(scrolled).toBe(100);
+});
+
+it('puts no badge in content that can be edited, where it would become part of the note', async () => {
+    await update({ showCodeBlockBadge: true });
+    await page.evaluate(() => (window as any).render('<div contenteditable="true"><pre><code class="language-ts">a</code></pre></div>'));
+    expect(await page.locator('#rendered [contenteditable]').innerHTML()).toBe('<pre><code class="language-ts">a</code></pre>');
+});
+
+it('checks saved settings when Obsidian starts, and names the ones it reset', async () => {
+    const { notices, color } = await page.evaluate(async () => {
+        // Placed in the styles as it is, the unclosed bracket would disable the color after it
+        await (window as any).restart({ generalFontSize: 'calc(16px', generalFontColor: '#112233' });
+        return { notices: (window as any).notices, color: getComputedStyle(document.body).color };
+    });
+    expect(color).toBe('rgb(17, 34, 51)');
+    expect(notices).toEqual([expect.stringContaining('General font size')]);
 });
 
 it('keeps the language class that the highlighter puts on a block after it was given a badge', async () => {
