@@ -10,6 +10,8 @@ const HEADINGS = [2, 1.5, 1.25, 1.1, 1, 0.9].map((size, index) => {
         // Source Mode and Live Preview: the whole line, and the text inside it
         line: `.markdown-source-view .HyperMD-header-${level}`,
         text: `.markdown-source-view .cm-header-${level}`,
+        // The text of a heading in a list or quote, where the line isn't marked as one
+        looseText: `.markdown-source-view .cm-line:not(.HyperMD-header) .cm-header-${level}`,
     };
 });
 const FILE_TITLE = '.inline-title';
@@ -127,11 +129,18 @@ body {
 }`);
     }
 
+    // Sizes are relative, so sizing both a line and the text inside it would multiply them
+    css.push(`.markdown-source-view .HyperMD-header .cm-header {
+    font-size: inherit !important;
+}`);
+
     if (!settings.enableHeaderSizing) {
         // Every heading, and the file title, gets one size
         const size = settings.headerFontSize || '1em';
-        css.push(`${HEADINGS.flatMap(h => [h.reading, h.line, h.text]).join(',\n')} {
+        css.push(`${HEADINGS.flatMap(h => [h.reading, h.line, h.looseText]).join(',\n')} {
     font-size: ${size} !important;
+}
+${HEADINGS.flatMap(h => [h.reading, h.line, h.text]).join(',\n')} {
     line-height: inherit !important;
 }
 ${HEADINGS.map(h => h.reading).join(',\n')} {
@@ -145,7 +154,7 @@ ${FILE_TITLE} {
         for (const h of HEADINGS) {
             css.push(`${h.reading},
 ${h.line},
-${h.text} {
+${h.looseText} {
     font-size: calc(${h.size}em * ${settings.headerTitleSize}) !important;
 }`);
         }
@@ -284,37 +293,12 @@ ${h.text} {
         `);
     }
 
-    // Fix separator spacing to match between Live Preview and Reading View
+    // Horizontal rules. Not in the editor: CodeMirror doesn't support margins on
+    // lines, and with them clicks land on the wrong line.
     css.push(`
-/* Horizontal rule (---) spacing normalization */
-/* Reading View */
 .markdown-preview-view hr {
     margin-top: 1.5em !important;
     margin-bottom: 1.5em !important;
-}
-
-/* Source Mode (not Live Preview) */
-.markdown-source-view:not(.is-live-preview) hr,
-.markdown-source-view:not(.is-live-preview) .cm-line .HyperMD-hr {
-    margin-top: 1.5em !important;
-    margin-bottom: 1.5em !important;
-}
-
-/* Live Preview - the actual HR line */
-.markdown-source-view.is-live-preview .cm-line:has(.cm-hr),
-.markdown-source-view.is-live-preview .cm-line .cm-hr,
-.cm-editor .cm-line:has(hr) {
-    margin-top: 1.5em !important;
-    margin-bottom: 1.5em !important;
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-}
-
-/* Live Preview - HR element itself */
-.markdown-source-view.is-live-preview hr,
-.cm-editor hr {
-    margin-top: 0 !important;
-    margin-bottom: 0 !important;
 }
     `);
 

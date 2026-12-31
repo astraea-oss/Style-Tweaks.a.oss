@@ -48,3 +48,34 @@ it.each(['20px', '1.25em', '125%', '1.25rem'])('applies a general font size of %
     }, generalFontSize);
     expect(size).toBe('20px');
 });
+
+it.each([
+    [{ enableHeaderSizing: true, headerTitleSize: '1.5' }, 48],
+    [{ headerFontSize: '1.25em' }, 20],
+    [{}, 16],
+])('sizes an H1 the same in every view with %j', async (changes, expected) => {
+    const sizes = await page.evaluate((changes) => {
+        const { buildCSS, DEFAULT_SETTINGS } = window as any;
+        const text = '<span class="cm-header cm-header-1">Title</span>';
+        document.body.innerHTML = `<style>${buildCSS({ ...DEFAULT_SETTINGS, ...changes })}</style>
+            <div class="markdown-preview-view"><h1 class="probe">Title</h1></div>
+            <div class="markdown-source-view">
+                <div class="cm-line HyperMD-header HyperMD-header-1">${text}</div>
+                <div class="cm-line HyperMD-quote">${text}</div>
+            </div>`;
+        return [...document.querySelectorAll('.probe, .cm-header')].map(el => parseFloat(getComputedStyle(el).fontSize));
+    }, changes);
+    expect(sizes).toEqual([expected, expected, expected]);
+});
+
+it('puts no margins on editor lines, which would make clicks land on the wrong line', async () => {
+    const margins = await page.evaluate(() => {
+        const { buildCSS, DEFAULT_SETTINGS } = window as any;
+        document.body.innerHTML = `<style>${buildCSS(DEFAULT_SETTINGS)}</style>
+            <div class="markdown-source-view is-live-preview"><div class="cm-editor">
+                <div class="cm-line HyperMD-hr"><span class="cm-hr">---</span></div>
+            </div></div>`;
+        return getComputedStyle(document.querySelector('.cm-line')!).marginTop;
+    });
+    expect(margins).toBe('0px');
+});
