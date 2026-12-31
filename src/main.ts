@@ -1,12 +1,13 @@
-import { Plugin } from 'obsidian';
-import { AstraeaSettings, DEFAULT_SETTINGS } from './settings';
+import { Notice, Plugin } from 'obsidian';
+import { AstraeaSettings, describeRejected, parseSettings } from './settings';
 import { AstraeaSettingTab } from './SettingsTab';
-import { buildCSS } from './features/_css';
-import { addLangBadges, removeLangBadges } from './features/codeBlockBadge';
+import { buildCSS } from './Features/_css';
+import { LanguageBadges } from './Features/languageBadge';
 
 export default class AstraeaPlugin extends Plugin {
     settings: AstraeaSettings;
     private styleEl: HTMLStyleElement | null = null;
+    private badges: LanguageBadges;
 
     async onload() {
         await this.loadSettings();
@@ -17,37 +18,25 @@ export default class AstraeaPlugin extends Plugin {
         // Apply initial styles
         this.applyStyles();
 
-        // Register code block badge handler
-        if (this.settings.showCodeBlockBadge) {
-            this.registerEvent(
-                this.app.workspace.on('layout-change', () => addLangBadges())
-            );
-            // Initial badge injection
-            addLangBadges();
-        }
+        this.badges = new LanguageBadges(this);
+        this.badges.update(this.settings);
     }
 
     onunload() {
         // Clean removal of injected styles
         this.removeStyles();
-        // Remove all language badges
-        removeLangBadges();
     }
 
     async loadSettings() {
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        const { settings, rejected } = parseSettings(await this.loadData());
+        this.settings = settings;
+        if (rejected.length > 0) new Notice(`Style Tweaks: ${describeRejected(rejected)}`);
     }
 
     async saveSettings() {
         await this.saveData(this.settings);
         this.applyStyles();
-        
-        // Handle badge toggle
-        if (this.settings.showCodeBlockBadge) {
-            addLangBadges();
-        } else {
-            removeLangBadges();
-        }
+        this.badges.update(this.settings);
     }
 
     applyStyles() {
