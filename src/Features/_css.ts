@@ -1,5 +1,19 @@
 import { AstraeaSettings } from '../settings';
 
+/** Where Obsidian puts a heading of each level, and its size relative to body text. */
+const HEADINGS = [2, 1.5, 1.25, 1.1, 1, 0.9].map((size, index) => {
+    const level = index + 1;
+    return {
+        size,
+        // Reading View, including embedded notes
+        reading: `.markdown-preview-view h${level}`,
+        // Source Mode and Live Preview: the whole line, and the text inside it
+        line: `.markdown-source-view .HyperMD-header-${level}`,
+        text: `.markdown-source-view .cm-header-${level}`,
+    };
+});
+const FILE_TITLE = '.inline-title';
+
 export function buildCSS(settings: AstraeaSettings): string {
     const css: string[] = [];
 
@@ -93,147 +107,48 @@ body {
     }
 
     // Headers & Titles
+    const everyHeading = [...HEADINGS.flatMap(h => [h.reading, h.line, h.text]), FILE_TITLE].join(',\n');
+
     if (settings.headerTitleColor) {
-        css.push(`
-/* Reading View */
-.markdown-preview-view h1, .markdown-preview-view h2, .markdown-preview-view h3,
-.markdown-preview-view h4, .markdown-preview-view h5, .markdown-preview-view h6,
-/* Source Mode */
-.markdown-source-view .cm-header,
-/* Live Preview */
-.cm-s-obsidian .HyperMD-header,
-.cm-line.HyperMD-header-1, .cm-line.HyperMD-header-2, .cm-line.HyperMD-header-3,
-.cm-line.HyperMD-header-4, .cm-line.HyperMD-header-5, .cm-line.HyperMD-header-6,
-/* File Title */
-.inline-title {
+        css.push(`${everyHeading} {
     color: ${settings.headerTitleColor} !important;
-}
-        `);
+}`);
     }
 
     if (settings.headerTitleFont) {
-        css.push(`
-/* Reading View */
-.markdown-preview-view h1, .markdown-preview-view h2, .markdown-preview-view h3,
-.markdown-preview-view h4, .markdown-preview-view h5, .markdown-preview-view h6,
-/* Source Mode */
-.markdown-source-view .cm-header,
-/* Live Preview */
-.cm-s-obsidian .HyperMD-header,
-.cm-line.HyperMD-header-1, .cm-line.HyperMD-header-2, .cm-line.HyperMD-header-3,
-.cm-line.HyperMD-header-4, .cm-line.HyperMD-header-5, .cm-line.HyperMD-header-6,
-/* File Title */
-.inline-title {
+        css.push(`${everyHeading} {
     font-family: ${settings.headerTitleFont} !important;
-}
-        `);
-    }
-
-    // Make all headers same size (either custom or body text size) by default
-    if (!settings.enableHeaderSizing) {
-        const headerSize = settings.headerFontSize || '1em';
-        css.push(`
-/* Reading View */
-.markdown-preview-view h1, .markdown-preview-view h2, .markdown-preview-view h3,
-.markdown-preview-view h4, .markdown-preview-view h5, .markdown-preview-view h6 {
-    font-size: ${headerSize} !important;
-    line-height: inherit !important;
-    margin-top: 0 !important;
-    margin-bottom: 0 !important;
-}
-
-/* Source Mode */
-.markdown-source-view .cm-header-1,
-.markdown-source-view .cm-header-2,
-.markdown-source-view .cm-header-3,
-.markdown-source-view .cm-header-4,
-.markdown-source-view .cm-header-5,
-.markdown-source-view .cm-header-6 {
-    font-size: ${headerSize} !important;
-    line-height: inherit !important;
-}
-
-/* Live Preview - THIS WAS MISSING */
-.cm-s-obsidian .HyperMD-header-1,
-.cm-s-obsidian .HyperMD-header-2,
-.cm-s-obsidian .HyperMD-header-3,
-.cm-s-obsidian .HyperMD-header-4,
-.cm-s-obsidian .HyperMD-header-5,
-.cm-s-obsidian .HyperMD-header-6 {
-    font-size: ${headerSize} !important;
-    line-height: inherit !important;
-}
-
-/* CM6 Editor (Live Preview) */
-.cm-line.HyperMD-header-1,
-.cm-line.HyperMD-header-2,
-.cm-line.HyperMD-header-3,
-.cm-line.HyperMD-header-4,
-.cm-line.HyperMD-header-5,
-.cm-line.HyperMD-header-6 {
-    font-size: ${headerSize} !important;
-    line-height: inherit !important;
-}
-
-/* File title */
-.inline-title {
-    font-size: ${headerSize} !important;
-}
-        `);
-    }
-
-    // Only apply sizing if enabled AND a multiplier is set
-    if (settings.enableHeaderSizing && settings.headerTitleSize) {
-        css.push(`
-/* Reading View */
-.markdown-preview-view h1 { font-size: calc(2em * ${settings.headerTitleSize}) !important; }
-.markdown-preview-view h2 { font-size: calc(1.5em * ${settings.headerTitleSize}) !important; }
-.markdown-preview-view h3 { font-size: calc(1.25em * ${settings.headerTitleSize}) !important; }
-.markdown-preview-view h4 { font-size: calc(1.1em * ${settings.headerTitleSize}) !important; }
-.markdown-preview-view h5 { font-size: calc(1em * ${settings.headerTitleSize}) !important; }
-.markdown-preview-view h6 { font-size: calc(0.9em * ${settings.headerTitleSize}) !important; }
-
-/* Source Mode */
-.markdown-source-view .cm-header-1 { font-size: calc(2em * ${settings.headerTitleSize}) !important; }
-.markdown-source-view .cm-header-2 { font-size: calc(1.5em * ${settings.headerTitleSize}) !important; }
-.markdown-source-view .cm-header-3 { font-size: calc(1.25em * ${settings.headerTitleSize}) !important; }
-.markdown-source-view .cm-header-4 { font-size: calc(1.1em * ${settings.headerTitleSize}) !important; }
-.markdown-source-view .cm-header-5 { font-size: calc(1em * ${settings.headerTitleSize}) !important; }
-.markdown-source-view .cm-header-6 { font-size: calc(0.9em * ${settings.headerTitleSize}) !important; }
-
-/* Live Preview - CM6 */
-.cm-line.HyperMD-header-1 { font-size: calc(2em * ${settings.headerTitleSize}) !important; }
-.cm-line.HyperMD-header-2 { font-size: calc(1.5em * ${settings.headerTitleSize}) !important; }
-.cm-line.HyperMD-header-3 { font-size: calc(1.25em * ${settings.headerTitleSize}) !important; }
-.cm-line.HyperMD-header-4 { font-size: calc(1.1em * ${settings.headerTitleSize}) !important; }
-.cm-line.HyperMD-header-5 { font-size: calc(1em * ${settings.headerTitleSize}) !important; }
-.cm-line.HyperMD-header-6 { font-size: calc(0.9em * ${settings.headerTitleSize}) !important; }
-
-.cm-s-obsidian .HyperMD-header-1 { font-size: calc(2em * ${settings.headerTitleSize}) !important; }
-.cm-s-obsidian .HyperMD-header-2 { font-size: calc(1.5em * ${settings.headerTitleSize}) !important; }
-.cm-s-obsidian .HyperMD-header-3 { font-size: calc(1.25em * ${settings.headerTitleSize}) !important; }
-.cm-s-obsidian .HyperMD-header-4 { font-size: calc(1.1em * ${settings.headerTitleSize}) !important; }
-.cm-s-obsidian .HyperMD-header-5 { font-size: calc(1em * ${settings.headerTitleSize}) !important; }
-.cm-s-obsidian .HyperMD-header-6 { font-size: calc(0.9em * ${settings.headerTitleSize}) !important; }
-        `);
+}`);
     }
 
     if (settings.headerFontWeight) {
-        css.push(`
-/* Reading View */
-.markdown-preview-view h1, .markdown-preview-view h2, .markdown-preview-view h3,
-.markdown-preview-view h4, .markdown-preview-view h5, .markdown-preview-view h6,
-/* Source Mode */
-.markdown-source-view .cm-header,
-/* Live Preview */
-.cm-s-obsidian .HyperMD-header,
-.cm-line.HyperMD-header-1, .cm-line.HyperMD-header-2, .cm-line.HyperMD-header-3,
-.cm-line.HyperMD-header-4, .cm-line.HyperMD-header-5, .cm-line.HyperMD-header-6,
-/* File Title */
-.inline-title {
+        css.push(`${everyHeading} {
     font-weight: ${settings.headerFontWeight} !important;
+}`);
+    }
+
+    if (!settings.enableHeaderSizing) {
+        // Every heading, and the file title, gets one size
+        const size = settings.headerFontSize || '1em';
+        css.push(`${HEADINGS.flatMap(h => [h.reading, h.line, h.text]).join(',\n')} {
+    font-size: ${size} !important;
+    line-height: inherit !important;
 }
-        `);
+${HEADINGS.map(h => h.reading).join(',\n')} {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+}
+${FILE_TITLE} {
+    font-size: ${size} !important;
+}`);
+    } else if (settings.headerTitleSize) {
+        for (const h of HEADINGS) {
+            css.push(`${h.reading},
+${h.line},
+${h.text} {
+    font-size: calc(${h.size}em * ${settings.headerTitleSize}) !important;
+}`);
+        }
     }
 
     // Links
