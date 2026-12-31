@@ -8,8 +8,9 @@ import { CodeBlock, findCodeBlocks, parseLanguage, stripPrefix } from './codeFen
  * Shows the language badge on code blocks in every view. Create it once while
  * the plugin loads, then call `update` whenever settings may have changed.
  *
- * In the editor, badges must never go inside CodeMirror's content element. It
- * reads added elements as typing and writes their text into the note.
+ * In the editor, badges must never go among the lines in CodeMirror's content
+ * element. It reads elements added there as typing and writes their text into the
+ * note. It ignores changes inside blocks Live Preview has drawn, such as callouts.
  */
 export class LanguageBadges {
     private shown = false;
@@ -19,7 +20,7 @@ export class LanguageBadges {
     constructor(private readonly plugin: Plugin) {
         plugin.registerEditorExtension(this.editorExtensions);
         plugin.registerMarkdownPostProcessor((el) => {
-            if (this.shown) addReadingBadges(el);
+            if (this.shown) addRenderedBadges(el);
         });
         plugin.register(() => this.show(false));
     }
@@ -36,13 +37,10 @@ export class LanguageBadges {
         const { workspace } = this.plugin.app;
         workspace.onLayoutReady(() => {
             workspace.updateOptions();
+            if (!this.shown) removeRenderedBadges();
             workspace.iterateAllLeaves(({ view }) => {
-                if (!this.shown) removeReadingBadges(view.containerEl);
                 if (view instanceof MarkdownView) view.previewMode.rerender(true);
             });
-            // Undocumented, but the only way to redraw callouts open in Live Preview.
-            // Obsidian sends it itself whenever a post processor is added or removed.
-            workspace.trigger('post-processor-change');
         });
     }
 }
@@ -73,26 +71,36 @@ function createRail(doc: Document, readCode: () => string): { rail: HTMLElement;
     return { rail, badge };
 }
 
-// Reading View, and rendered notes inside other views
+// Reading View, callouts in Live Preview, and rendered notes inside other views
 
-function addReadingBadges(el: HTMLElement): void {
+/** Diagrams, queries and HTML in Live Preview. Obsidian doesn't offer these to post processors. */
+const DRAWN_WITHOUT_POST_PROCESSORS = '.cm-preview-code-block, .cm-html-embed';
+
+/** Every block given a badge. Searching the page would miss callouts that are scrolled out of it. */
+const labelledBlocks = new Set<WeakRef<HTMLElement>>();
+
+function addRenderedBadges(el: HTMLElement): void {
     el.querySelectorAll<HTMLElement>('pre > code[class*="language-"]').forEach((code) => {
         const pre = code.parentElement as HTMLElement;
+        if (pre.isContentEditable) return; // Would become part of the note
         const language = parseLanguage(code.className.match(/language-(\S+)/)?.[1] ?? '');
-        if (!language || pre.querySelector('.astraea-badge-rail')) return;
+        if (!language || pre.querySelector('.astraea-badge-rail') || pre.closest(DRAWN_WITHOUT_POST_PROCESSORS)) return;
 
         const { rail, badge } = createRail(pre.ownerDocument, () => (code.textContent ?? '').replace(/\n$/, ''));
         badge.textContent = language;
         pre.classList.add('astraea-has-badge');
         pre.appendChild(rail);
+        labelledBlocks.add(new WeakRef(pre));
     });
 }
 
-function removeReadingBadges(el: HTMLElement): void {
-    el.querySelectorAll('.astraea-has-badge').forEach((pre) => {
-        pre.classList.remove('astraea-has-badge');
-        pre.querySelector('.astraea-badge-rail')?.remove();
+function removeRenderedBadges(): void {
+    labelledBlocks.forEach((block) => {
+        const pre = block.deref();
+        pre?.classList.remove('astraea-has-badge');
+        pre?.querySelector('.astraea-badge-rail')?.remove();
     });
+    labelledBlocks.clear();
 }
 
 // Source Mode and Live Preview
@@ -101,6 +109,7 @@ interface Placement { block: CodeBlock; top: number; left: number; width: number
 
 class EditorBadges {
     private readonly layer: HTMLElement;
+    private destroyed = false;
     private blocks: CodeBlock[];
     private rails: { rail: HTMLElement; badge: HTMLElement; block: CodeBlock }[] = [];
 
@@ -109,14 +118,17 @@ class EditorBadges {
         this.layer.className = 'astraea-badge-layer';
         this.blocks = this.findBlocks();
         this.place();
+        this.labelRenderedBlocks();
     }
 
     update(update: ViewUpdate): void {
         if (update.docChanged) this.blocks = this.findBlocks();
         if (update.docChanged || update.viewportChanged || update.geometryChanged) this.place();
+        this.labelRenderedBlocks();
     }
 
     destroy(): void {
+        this.destroyed = true; // CodeMirror still runs measurements requested before this
         this.layer.remove();
     }
 
@@ -124,10 +136,22 @@ class EditorBadges {
         return findCodeBlocks(this.view.state.doc.iterLines()).filter(block => block.language);
     }
 
+    /**
+     * Live Preview draws a callout once and keeps that element, even while it is out of
+     * the page, so one drawn while badges were off can turn up after any update.
+     */
+    private labelRenderedBlocks(): void {
+        this.view.requestMeasure({
+            key: this.layer,
+            read: () => undefined,
+            write: () => { if (!this.destroyed) addRenderedBadges(this.view.contentDOM); },
+        });
+    }
+
     private place(): void {
         this.view.requestMeasure({
             key: this,
-            read: () => this.measure(),
+            read: () => this.destroyed ? [] : this.measure(),
             write: placements => this.draw(placements),
         });
     }

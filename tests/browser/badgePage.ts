@@ -5,7 +5,8 @@ import { MarkdownView, notices } from './fakeObsidian';
 
 const longCode = Array.from({ length: 300 }, (_, i) => `line ${i};`).join('\n');
 const callout = '> [!note]\n> ```css\n> a\n> ```';
-const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\n# Heading\n\`\`\`go\n\`\`\`\n\nend`;
+const query = '```query\ntag\n```';
+const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\n# Heading\n\`\`\`go\n\`\`\`\n\nend\n\n${query}\n`;
 
 document.body.innerHTML = `
     <style>
@@ -21,20 +22,36 @@ document.body.innerHTML = `
 const app: any = { postProcessors: [], editorExtensions: [] };
 const process = (el: HTMLElement) => app.postProcessors.forEach((run: (el: HTMLElement) => void) => run(el));
 
-// Live Preview draws callouts itself, in place of their lines, and hides folded lines
+// Live Preview draws callouts itself, in place of their lines, and hides folded lines.
+// Like Obsidian 1.16.2, it draws each callout once and reuses that element until its text
+// changes, also after it scrolled out of the page.
 class Callout extends WidgetType {
+    private el?: HTMLElement;
     toDOM() {
-        const el = document.createElement('section');
-        el.innerHTML = '<pre><code class="language-css">a</code></pre>';
-        process(el);
+        if (this.el) return this.el;
+        this.el = document.createElement('section');
+        this.el.innerHTML = '<pre><code class="language-css">a</code></pre>';
+        process(this.el);
+        return this.el;
+    }
+}
+const drawnCallout = new Callout();
+// Blocks such as queries and diagrams are drawn without post processors
+class Query extends WidgetType {
+    toDOM() {
+        const el = document.createElement('div');
+        el.className = 'cm-preview-code-block';
+        el.innerHTML = '<pre><code class="language-query">tag</code></pre>';
         return el;
     }
 }
 const calloutAt = note.indexOf(callout);
 const redraw = StateEffect.define<{ fold: boolean }>();
+const queryAt = note.indexOf(query);
 const drawn = (fold: boolean): DecorationSet => Decoration.set([
-    Decoration.replace({ widget: new Callout(), block: true }).range(calloutAt, calloutAt + callout.length),
-    ...(fold ? [Decoration.replace({}).range(note.indexOf('# Heading') + 9, note.length)] : []),
+    Decoration.replace({ widget: drawnCallout, block: true }).range(calloutAt, calloutAt + callout.length),
+    fold ? Decoration.replace({}).range(note.indexOf('# Heading') + 9, note.length)
+        : Decoration.replace({ widget: new Query(), block: true }).range(queryAt, queryAt + query.length),
 ]);
 const drawnField = StateField.define<DecorationSet>({
     create: () => drawn(false),
@@ -72,6 +89,7 @@ app.workspace = {
     onLayoutReady: (run: () => void) => run(),
     updateOptions: () => view.dispatch({ effects: slot.reconfigure([...app.editorExtensions] as Extension[]) }),
     iterateAllLeaves: (run: (leaf: unknown) => void) => run({ view: new MarkdownView(document.body, renderReading) }),
+    // Rebuilds the decorations, which leaves callouts as they are
     trigger: (name: string) => { if (name === 'post-processor-change') view.dispatch({ effects: redraw.of({ fold: false }) }); },
 };
 
@@ -89,5 +107,6 @@ Object.assign(window, {
         Object.assign(plugin.settings, changes);
         await plugin.saveSettings();
     },
+    calloutAt, calloutEnd: calloutAt + callout.length,
     unload: () => plugin.unload(),
 });

@@ -745,7 +745,7 @@ var LanguageBadges = class {
     this.editorExtensions = [];
     plugin.registerEditorExtension(this.editorExtensions);
     plugin.registerMarkdownPostProcessor((el) => {
-      if (this.shown) addReadingBadges(el);
+      if (this.shown) addRenderedBadges(el);
     });
     plugin.register(() => this.show(false));
   }
@@ -759,11 +759,10 @@ var LanguageBadges = class {
     const { workspace } = this.plugin.app;
     workspace.onLayoutReady(() => {
       workspace.updateOptions();
+      if (!this.shown) removeRenderedBadges();
       workspace.iterateAllLeaves(({ view }) => {
-        if (!this.shown) removeReadingBadges(view.containerEl);
         if (view instanceof import_obsidian2.MarkdownView) view.previewMode.rerender(true);
       });
-      workspace.trigger("post-processor-change");
     });
   }
 };
@@ -789,12 +788,15 @@ function createRail(doc, readCode) {
   rail.appendChild(badge);
   return { rail, badge };
 }
-function addReadingBadges(el) {
+var DRAWN_WITHOUT_POST_PROCESSORS = ".cm-preview-code-block, .cm-html-embed";
+var labelledBlocks = /* @__PURE__ */ new Set();
+function addRenderedBadges(el) {
   el.querySelectorAll('pre > code[class*="language-"]').forEach((code) => {
     var _a, _b;
     const pre = code.parentElement;
+    if (pre.isContentEditable) return;
     const language = parseLanguage((_b = (_a = code.className.match(/language-(\S+)/)) == null ? void 0 : _a[1]) != null ? _b : "");
-    if (!language || pre.querySelector(".astraea-badge-rail")) return;
+    if (!language || pre.querySelector(".astraea-badge-rail") || pre.closest(DRAWN_WITHOUT_POST_PROCESSORS)) return;
     const { rail, badge } = createRail(pre.ownerDocument, () => {
       var _a2;
       return ((_a2 = code.textContent) != null ? _a2 : "").replace(/\n$/, "");
@@ -802,38 +804,58 @@ function addReadingBadges(el) {
     badge.textContent = language;
     pre.classList.add("astraea-has-badge");
     pre.appendChild(rail);
+    labelledBlocks.add(new WeakRef(pre));
   });
 }
-function removeReadingBadges(el) {
-  el.querySelectorAll(".astraea-has-badge").forEach((pre) => {
+function removeRenderedBadges() {
+  labelledBlocks.forEach((block) => {
     var _a;
-    pre.classList.remove("astraea-has-badge");
-    (_a = pre.querySelector(".astraea-badge-rail")) == null ? void 0 : _a.remove();
+    const pre = block.deref();
+    pre == null ? void 0 : pre.classList.remove("astraea-has-badge");
+    (_a = pre == null ? void 0 : pre.querySelector(".astraea-badge-rail")) == null ? void 0 : _a.remove();
   });
+  labelledBlocks.clear();
 }
 var EditorBadges = class {
   constructor(view) {
     this.view = view;
+    this.destroyed = false;
     this.rails = [];
     this.layer = view.dom.ownerDocument.createElement("div");
     this.layer.className = "astraea-badge-layer";
     this.blocks = this.findBlocks();
     this.place();
+    this.labelRenderedBlocks();
   }
   update(update) {
     if (update.docChanged) this.blocks = this.findBlocks();
     if (update.docChanged || update.viewportChanged || update.geometryChanged) this.place();
+    this.labelRenderedBlocks();
   }
   destroy() {
+    this.destroyed = true;
     this.layer.remove();
   }
   findBlocks() {
     return findCodeBlocks(this.view.state.doc.iterLines()).filter((block) => block.language);
   }
+  /**
+   * Live Preview draws a callout once and keeps that element, even while it is out of
+   * the page, so one drawn while badges were off can turn up after any update.
+   */
+  labelRenderedBlocks() {
+    this.view.requestMeasure({
+      key: this.layer,
+      read: () => void 0,
+      write: () => {
+        if (!this.destroyed) addRenderedBadges(this.view.contentDOM);
+      }
+    });
+  }
   place() {
     this.view.requestMeasure({
       key: this,
-      read: () => this.measure(),
+      read: () => this.destroyed ? [] : this.measure(),
       write: (placements) => this.draw(placements)
     });
   }

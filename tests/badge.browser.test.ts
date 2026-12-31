@@ -64,7 +64,7 @@ it('labels each block with a language, except those Live Preview draws itself', 
     await update({ showCodeBlockBadge: true });
     await scroll('.cm-scroller', 1e6);
     expect(await labels('.astraea-badge-layer')).toEqual(['ts', 'python', 'go']);
-    expect(await labels('#editor section')).toEqual(['css']);
+    expect(await labels('#editor .cm-content')).toEqual(['css']);
     expect(await labels('#reading')).toEqual(['ts', 'ts']);
 });
 
@@ -120,4 +120,60 @@ it('adds and removes the badge of a callout already on screen', async () => {
     expect(await labels('#editor section')).toEqual(['css']);
     await update({ showCodeBlockBadge: false });
     expect(await labels('#editor section')).toEqual([]);
+});
+
+it('updates a callout that was out of the page when badges were switched', async () => {
+    const callout = page.locator('#editor section');
+    const switchOutOfPage = async (on: boolean) => {
+        await scroll('.cm-scroller', 1e6);
+        await scroll('.cm-scroller', 0);
+        expect(await callout.count()).toBe(0);
+        await update({ showCodeBlockBadge: on });
+        await scroll('.cm-scroller', 1e6);
+        expect(await callout.count()).toBe(1);
+    };
+    await switchOutOfPage(true);
+    expect(await labels('#editor section')).toEqual(['css']);
+    await switchOutOfPage(false);
+    expect(await labels('#editor section')).toEqual([]);
+});
+
+it('leaves no badge behind when badges are switched off again at once', async () => {
+    await scroll('.cm-scroller', 1e6);
+    await page.evaluate(async () => {
+        await (window as any).update({ showCodeBlockBadge: true });
+        await (window as any).update({ showCodeBlockBadge: false });
+    });
+    await settle();
+    expect(await page.locator('.astraea-badge-rail, .astraea-badge-layer, .astraea-has-badge').count()).toBe(0);
+});
+
+it.each([['focused', true], ['unfocused', false]])('keeps the note and cursor as they were when a callout next to the cursor gets a badge, %s', async (_, focused) => {
+    await scroll('.cm-scroller', 1e6);
+    for (const side of ['calloutAt', 'calloutEnd']) {
+        const at = await page.evaluate(([side, focused]) => {
+            const { view, [side as string]: edge } = window as any;
+            const at = side === 'calloutAt' ? edge - 1 : edge + 1;
+            view.dispatch({ selection: { anchor: at } });
+            if (focused) view.focus(); else view.contentDOM.blur();
+            return at;
+        }, [side, focused]);
+        for (const on of [true, false, true]) {
+            await update({ showCodeBlockBadge: on });
+            expect(await labels('#editor section')).toEqual(on ? ['css'] : []);
+            expect(await noteText()).toBe(await originalNote());
+            expect(await page.evaluate(() => {
+                const { view } = window as any;
+                return [view.state.selection.main.head, view.hasFocus];
+            })).toEqual([at, focused]);
+        }
+        await update({ showCodeBlockBadge: false });
+    }
+});
+
+it('copies the code of a callout that was already on screen', async () => {
+    await scroll('.cm-scroller', 1e6);
+    await update({ showCodeBlockBadge: true });
+    await page.locator('#editor section .astraea-lang-badge').click();
+    expect(await page.evaluate(() => (window as any).copied)).toEqual(['a']);
 });
