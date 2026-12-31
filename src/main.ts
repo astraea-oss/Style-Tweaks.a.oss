@@ -1,5 +1,5 @@
-import { EventRef, Plugin } from 'obsidian';
-import { AstraeaSettings, DEFAULT_SETTINGS } from './settings';
+import { EventRef, Notice, Plugin } from 'obsidian';
+import { AstraeaSettings, describeRejected, parseSettings } from './settings';
 import { AstraeaSettingTab } from './SettingsTab';
 import { buildCSS } from './Features/_css';
 import { addLangBadges, removeLangBadges } from './Features/codeBlockBadge';
@@ -30,7 +30,9 @@ export default class AstraeaPlugin extends Plugin {
     }
 
     async loadSettings() {
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        const { settings, rejected } = parseSettings(await this.loadData());
+        this.settings = settings;
+        if (rejected.length > 0) new Notice(`Style Tweaks: ${describeRejected(rejected)}`);
     }
 
     async saveSettings() {

@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, describeRejected, parseSettings } from '../src/settings';
+
+describe('parseSettings', () => {
+    it.each([null, undefined, 5, 'hey', ['a'], {}, { theme: 'dark' }])('does not recognise %j as settings', (raw) => {
+        expect(parseSettings(raw)).toEqual({ settings: DEFAULT_SETTINGS, rejected: [], recognised: false });
+    });
+
+    it('accepts everything it exports', () => {
+        const settings = {
+            ...DEFAULT_SETTINGS, generalFont: 'Inter, "Fira Code", sans-serif', generalFontSize: '1.2em',
+            borderColor: '#a1b2c3', headerTitleSize: '1.1', lineHeight: '1.6', showCodeBlockBadge: true,
+        };
+        expect(parseSettings(JSON.parse(JSON.stringify(settings)))).toEqual({ settings, rejected: [], recognised: true });
+    });
+
+    it('keeps good values, resets bad ones and drops unknown keys', () => {
+        const { settings, rejected } = parseSettings({
+            borderColor: '#123456', lineHeight: 'tall', linkUnderline: 'false', extra: 1,
+        });
+        expect(settings).toEqual({ ...DEFAULT_SETTINGS, borderColor: '#123456' });
+        expect(rejected).toEqual(['linkUnderline', 'lineHeight']);
+        expect(describeRejected(rejected)).toContain('Link underline, Line height');
+    });
+
+    it('tidies spaces and numbers', () => {
+        expect(parseSettings({ lineHeight: 1.6, generalFont: ' Inter ' }).settings)
+            .toMatchObject({ lineHeight: '1.6', generalFont: 'Inter' });
+    });
+
+    it('returns a fresh object each time', () => {
+        expect(parseSettings(null).settings).not.toBe(DEFAULT_SETTINGS);
+    });
+
+    it.each([
+        ['generalFontSize', '16'], ['generalFontSize', '0px'], ['generalFontSize', 'calc(16px'],
+        ['headerTitleSize', '110%'], ['headerTitleSize', '0'], ['lineHeight', '1.'], ['lineHeight', '-1'],
+        ['generalFont', '"Inter'], ['generalFont', 'Inter;'], ['generalFont', 'Inter }'], ['generalFont', 'a /*'],
+        ['borderColor', 'rgb(1,2,3'], ['borderColor', '#12345'], ['headerFontWeight', 'heavy'],
+    ])('rejects %s: %s', (key, value) => {
+        expect(parseSettings({ [key]: value }).rejected).toEqual([key]);
+    });
+});

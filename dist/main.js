@@ -62,24 +62,107 @@ var DEFAULT_SETTINGS = {
   // Typography
   lineHeight: ""
 };
+var SETTING_NAMES = {
+  pluginEnabled: "Enable plugin",
+  generalFontSize: "General font size",
+  generalFontColor: "General font color",
+  generalFont: "General font",
+  backgroundPrimary: "Background primary",
+  backgroundSecondary: "Background secondary",
+  borderColor: "Border color",
+  highlightColor: "Highlight color",
+  indentText: "Indent paragraphs",
+  headerTitleColor: "Header & title color",
+  headerTitleFont: "Header & title font",
+  headerFontSize: "Header font size",
+  enableHeaderSizing: "Enable header sizing",
+  headerTitleSize: "Header size multiplier",
+  headerFontWeight: "Header font weight",
+  internalLinkColor: "Internal link color",
+  externalLinkColor: "External link color",
+  linkUnderline: "Link underline",
+  codeBlockBgColor: "Code block background color",
+  backtickFont: "Inline backtick text color",
+  backtickBg: "Inline backtick background",
+  showCodeBlockBadge: "Show language badge",
+  lineHeight: "Line height"
+};
+var NUMBER = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
+var FONT_WORD = "-?[a-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*";
+var FONT_FAMILY = `(?:"[\\w\\u0080-\\uffff .&+-]+"|'[\\w\\u0080-\\uffff .&+-]+'|var\\(--[\\w-]+\\)|${FONT_WORD}(?: +${FONT_WORD})*)`;
+var matches = (pattern) => {
+  const regex = new RegExp(`^(?:${pattern})$`, "i");
+  return (value) => regex.test(value);
+};
+var isColor = matches("#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})");
+var isFont = matches(`${FONT_FAMILY}(?: *, *${FONT_FAMILY})*`);
+var isWeight = matches("normal|bold|[1-9]00");
+var isNumber = matches(NUMBER);
+var isLength = matches(`${NUMBER}(?:px|pt|em|rem|%)`);
+var isMultiplier = (value) => isNumber(value) && Number(value) > 0;
+var isSize = (value) => isLength(value) && parseFloat(value) > 0;
+var TEXT_RULES = {
+  generalFontSize: isSize,
+  generalFontColor: isColor,
+  generalFont: isFont,
+  backgroundPrimary: isColor,
+  backgroundSecondary: isColor,
+  borderColor: isColor,
+  highlightColor: isColor,
+  headerTitleColor: isColor,
+  headerTitleFont: isFont,
+  headerFontSize: isSize,
+  headerTitleSize: isMultiplier,
+  headerFontWeight: isWeight,
+  internalLinkColor: isColor,
+  externalLinkColor: isColor,
+  codeBlockBgColor: isColor,
+  backtickFont: isColor,
+  backtickBg: isColor,
+  lineHeight: (value) => isMultiplier(value) || isSize(value)
+};
+function parseTextValue(key, raw) {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  const value = String(raw).trim();
+  return value === "" || TEXT_RULES[key](value) ? value : null;
+}
+function parseSettings(raw) {
+  const settings = { ...DEFAULT_SETTINGS };
+  const rejected = [];
+  let recognised = false;
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const data = raw;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
+      recognised = true;
+      const isToggle = typeof DEFAULT_SETTINGS[key] === "boolean";
+      const value = isToggle ? typeof data[key] === "boolean" ? data[key] : null : parseTextValue(key, data[key]);
+      if (value === null) rejected.push(key);
+      else Object.assign(settings, { [key]: value });
+    }
+  }
+  return { settings, rejected, recognised };
+}
+function describeRejected(rejected) {
+  const names = rejected.map((key) => SETTING_NAMES[key]).join(", ");
+  return `These had values that can't be used, so they were reset to their defaults: ${names}.`;
+}
 
 // src/SettingsTab.ts
 var import_obsidian = require("obsidian");
+var TYPING_PAUSE_MS = 400;
 var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
+    /** Text edits waiting for a pause in typing. */
+    this.pendingEdits = /* @__PURE__ */ new Map();
     this.plugin = plugin;
   }
   display() {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.createEl("h2", { text: "Astraea Theme Settings" });
-    new import_obsidian.Setting(containerEl).setName("Enable plugin").setDesc("Toggle the entire plugin on/off").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.pluginEnabled).onChange(async (value) => {
-        this.plugin.settings.pluginEnabled = value;
-        await this.plugin.saveSettings();
-      })
-    );
+    this.addToggleRow("pluginEnabled", "Toggle the entire plugin on/off");
     new import_obsidian.Setting(containerEl).setName("Manage settings").setDesc("Export, import, or reset your theme configuration").addButton(
       (button) => button.setButtonText("Export").onClick(() => this.exportSettings())
     ).addButton(
@@ -88,211 +171,109 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
       (button) => button.setButtonText("Reset to defaults").setWarning().onClick(() => this.resetSettings())
     );
     containerEl.createEl("h3", { text: "App Styling" });
-    new import_obsidian.Setting(containerEl).setName("General font size").setDesc("Base font size for all text (e.g., 16px, 1.2em, leave empty for default)").addText(
-      (text) => text.setPlaceholder("e.g., 16px").setValue(this.plugin.settings.generalFontSize).onChange(async (value) => {
-        this.plugin.settings.generalFontSize = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("General font color").setDesc("Default text color for all content").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.generalFontColor || "#000000").onChange(async (value) => {
-        this.plugin.settings.generalFontColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.generalFontColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("General font").setDesc("Font family for the entire app (leave empty for default)").addText(
-      (text) => text.setPlaceholder("e.g., Inter, Roboto, Arial").setValue(this.plugin.settings.generalFont).onChange(async (value) => {
-        this.plugin.settings.generalFont = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Background primary").setDesc("Main background color").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.backgroundPrimary || "#ffffff").onChange(async (value) => {
-        this.plugin.settings.backgroundPrimary = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.backgroundPrimary = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Background secondary").setDesc("Secondary background color (sidebars, etc.)").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.backgroundSecondary || "#f5f5f5").onChange(async (value) => {
-        this.plugin.settings.backgroundSecondary = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.backgroundSecondary = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Border color").setDesc("Color for borders and dividers").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.borderColor || "#e0e0e0").onChange(async (value) => {
-        this.plugin.settings.borderColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.borderColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Highlight color").setDesc("Text selection highlight color").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.highlightColor || "#b3d4fc").onChange(async (value) => {
-        this.plugin.settings.highlightColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.highlightColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Indent paragraphs").setDesc("Add single-space indent to regular text (excludes headers and code blocks)").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.indentText).onChange(async (value) => {
-        this.plugin.settings.indentText = value;
-        await this.plugin.saveSettings();
-      })
-    );
+    this.addTextRow("generalFontSize", "Base font size for text (e.g., 16px, or 1.2em for 1.2 times Obsidian's font size, leave empty for default)", "e.g., 16px");
+    this.addColorRow("generalFontColor", "Default text color for all content", "#000000");
+    this.addTextRow("generalFont", "Font family for the entire app (leave empty for default)", "e.g., Inter, Roboto, Arial");
+    this.addColorRow("backgroundPrimary", "Main background color", "#ffffff");
+    this.addColorRow("backgroundSecondary", "Secondary background color (sidebars, etc.)", "#f5f5f5");
+    this.addColorRow("borderColor", "Color for borders and dividers", "#e0e0e0");
+    this.addColorRow("highlightColor", "Text selection highlight color", "#b3d4fc");
+    this.addToggleRow("indentText", "Add single-space indent to regular text (excludes headers and code blocks)");
     containerEl.createEl("h3", { text: "Headers & Titles" });
-    new import_obsidian.Setting(containerEl).setName("Header & title color").setDesc("Color for all headers (h1-h6) and file title").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.headerTitleColor || "#000000").onChange(async (value) => {
-        this.plugin.settings.headerTitleColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.headerTitleColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Header & title font").setDesc("Font family for headers and file title (leave empty for default)").addText(
-      (text) => text.setPlaceholder("e.g., Georgia, Times New Roman").setValue(this.plugin.settings.headerTitleFont).onChange(async (value) => {
-        this.plugin.settings.headerTitleFont = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Header font size").setDesc("Font size for all headers when sizing is disabled (e.g., 18px, 1.2em, leave empty for body text size)").addText(
-      (text) => text.setPlaceholder("e.g., 18px").setValue(this.plugin.settings.headerFontSize).onChange(async (value) => {
-        this.plugin.settings.headerFontSize = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Enable header sizing").setDesc("Make headers progressively larger (h1 biggest, h6 smallest). When off, all headers use the header font size above.").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.enableHeaderSizing).onChange(async (value) => {
-        this.plugin.settings.enableHeaderSizing = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Header size multiplier").setDesc("Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%, leave empty for default)").addText(
-      (text) => text.setPlaceholder("e.g., 1.1").setValue(this.plugin.settings.headerTitleSize).onChange(async (value) => {
-        this.plugin.settings.headerTitleSize = value;
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Header font weight").setDesc("Font weight for headers").addDropdown(
+    this.addColorRow("headerTitleColor", "Color for all headers (h1-h6) and file title", "#000000");
+    this.addTextRow("headerTitleFont", "Font family for headers and file title (leave empty for default)", "e.g., Georgia, Times New Roman");
+    this.addTextRow("headerFontSize", "Font size for all headers when sizing is disabled (e.g., 18px, 1.2em, leave empty for body text size)", "e.g., 18px");
+    this.addToggleRow("enableHeaderSizing", "Make headers progressively larger (h1 biggest, h6 smallest). When off, all headers use the header font size above.");
+    this.addTextRow("headerTitleSize", "Adjust header sizes when sizing is enabled (e.g., 1.1 for 110%, leave empty for default)", "e.g., 1.1");
+    new import_obsidian.Setting(containerEl).setName(SETTING_NAMES.headerFontWeight).setDesc("Font weight for headers").addDropdown(
       (dropdown) => dropdown.addOption("normal", "Normal").addOption("bold", "Bold").addOption("100", "100 (Thin)").addOption("200", "200").addOption("300", "300 (Light)").addOption("400", "400 (Normal)").addOption("500", "500 (Medium)").addOption("600", "600 (Semi-bold)").addOption("700", "700 (Bold)").addOption("800", "800").addOption("900", "900 (Black)").setValue(this.plugin.settings.headerFontWeight).onChange(async (value) => {
         this.plugin.settings.headerFontWeight = value;
         await this.plugin.saveSettings();
       })
     );
     containerEl.createEl("h3", { text: "Links" });
-    new import_obsidian.Setting(containerEl).setName("Internal link color").setDesc("Color for internal wiki links").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.internalLinkColor || "#7c3aed").onChange(async (value) => {
-        this.plugin.settings.internalLinkColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.internalLinkColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("External link color").setDesc("Color for external hyperlinks").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.externalLinkColor || "#2563eb").onChange(async (value) => {
-        this.plugin.settings.externalLinkColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.externalLinkColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Link underline").setDesc("Show underline on links").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.linkUnderline).onChange(async (value) => {
-        this.plugin.settings.linkUnderline = value;
-        await this.plugin.saveSettings();
-      })
-    );
+    this.addColorRow("internalLinkColor", "Color for internal wiki links", "#7c3aed");
+    this.addColorRow("externalLinkColor", "Color for external hyperlinks", "#2563eb");
+    this.addToggleRow("linkUnderline", "Show underline on links");
     containerEl.createEl("h3", { text: "Code Formatting" });
-    new import_obsidian.Setting(containerEl).setName("Code block background color").setDesc("Background color for fenced code blocks").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.codeBlockBgColor || "#f5f5f5").onChange(async (value) => {
-        this.plugin.settings.codeBlockBgColor = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.codeBlockBgColor = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Inline backtick text color").setDesc("Color for inline `code` text").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.backtickFont || "#e11d48").onChange(async (value) => {
-        this.plugin.settings.backtickFont = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.backtickFont = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Inline backtick background").setDesc("Background color for inline `code`").addColorPicker(
-      (color) => color.setValue(this.plugin.settings.backtickBg || "#fee2e2").onChange(async (value) => {
-        this.plugin.settings.backtickBg = value;
-        await this.plugin.saveSettings();
-      })
-    ).addExtraButton(
-      (button) => button.setIcon("reset").setTooltip("Clear color").onClick(async () => {
-        this.plugin.settings.backtickBg = "";
-        await this.plugin.saveSettings();
-        this.display();
-      })
-    );
+    this.addColorRow("codeBlockBgColor", "Background color for fenced code blocks", "#f5f5f5");
+    this.addColorRow("backtickFont", "Color for inline `code` text", "#e11d48");
+    this.addColorRow("backtickBg", "Background color for inline `code`", "#fee2e2");
     containerEl.createEl("h3", { text: "Code Block Cosmetics" });
-    new import_obsidian.Setting(containerEl).setName("Show language badge").setDesc("Display language badge in code blocks (Reading View, Source Mode & Live Preview)").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.showCodeBlockBadge).onChange(async (value) => {
-        this.plugin.settings.showCodeBlockBadge = value;
-        await this.plugin.saveSettings();
-      })
-    );
+    this.addToggleRow("showCodeBlockBadge", "Display language badge in code blocks (Reading View)");
     containerEl.createEl("h3", { text: "Typography" });
-    new import_obsidian.Setting(containerEl).setName("Line height").setDesc("Line height for text (e.g., 1.6, leave empty for default)").addText(
-      (text) => text.setPlaceholder("e.g., 1.6").setValue(this.plugin.settings.lineHeight).onChange(async (value) => {
-        this.plugin.settings.lineHeight = value;
+    this.addTextRow("lineHeight", "Line height for text (e.g., 1.6, leave empty for default)", "e.g., 1.6");
+  }
+  hide() {
+    void this.savePendingEdits();
+    super.hide();
+  }
+  addToggleRow(key, desc) {
+    new import_obsidian.Setting(this.containerEl).setName(SETTING_NAMES[key]).setDesc(desc).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
+        this.plugin.settings[key] = value;
         await this.plugin.saveSettings();
       })
     );
   }
-  exportSettings() {
+  /** `swatch` is only what the picker shows while the color is unset. */
+  addColorRow(key, desc, swatch) {
+    const setting = new import_obsidian.Setting(this.containerEl).setName(SETTING_NAMES[key]).setDesc(desc);
+    const unsetLabel = setting.controlEl.createSpan({ text: "Not set", cls: "setting-item-description" });
+    unsetLabel.toggle(!this.plugin.settings[key]);
+    setting.addColorPicker(
+      (color) => color.setValue(this.plugin.settings[key] || swatch).onChange(async (value) => {
+        this.plugin.settings[key] = value;
+        unsetLabel.hide();
+        await this.plugin.saveSettings();
+      })
+    ).addExtraButton(
+      (button) => button.setIcon("rotate-ccw").setTooltip("Clear color").onClick(async () => {
+        this.plugin.settings[key] = "";
+        await this.plugin.saveSettings();
+        this.display();
+      })
+    );
+  }
+  /** Applies a value once typing pauses. Unusable values are marked and never applied. */
+  addTextRow(key, desc, placeholder) {
+    const setting = new import_obsidian.Setting(this.containerEl).setName(SETTING_NAMES[key]).setDesc(desc);
+    const problem = setting.descEl.createDiv();
+    problem.style.color = "var(--text-error)";
+    setting.addText(
+      (text) => {
+        var _a;
+        return text.setPlaceholder(placeholder).setValue((_a = this.pendingEdits.get(key)) != null ? _a : this.plugin.settings[key]).onChange((typed) => {
+          const value = parseTextValue(key, typed);
+          const current = this.plugin.settings[key];
+          text.inputEl.setAttribute("aria-invalid", String(value === null));
+          text.inputEl.style.borderColor = value === null ? "var(--text-error)" : "";
+          problem.setText(value === null ? `This value can't be used. Still using ${current || "the default"}.` : "");
+          if (value === null) this.pendingEdits.delete(key);
+          else this.pendingEdits.set(key, value);
+          window.clearTimeout(this.pauseTimer);
+          this.pauseTimer = window.setTimeout(() => void this.savePendingEdits(), TYPING_PAUSE_MS);
+        });
+      }
+    );
+  }
+  async savePendingEdits() {
+    window.clearTimeout(this.pauseTimer);
+    if (this.pendingEdits.size === 0) return;
+    this.pendingEdits.forEach((value, key) => {
+      this.plugin.settings[key] = value;
+    });
+    this.pendingEdits.clear();
+    await this.plugin.saveSettings();
+  }
+  async replaceSettings(settings) {
+    this.pendingEdits.clear();
+    this.plugin.settings = settings;
+    await this.plugin.saveSettings();
+    this.display();
+  }
+  async exportSettings() {
+    await this.savePendingEdits();
     const data = JSON.stringify(this.plugin.settings, null, 2);
     const blob = new Blob([data], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -302,47 +283,34 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
     a.click();
     URL.revokeObjectURL(url);
   }
-  async importSettings() {
+  importSettings() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/json";
-    input.onchange = async (e) => {
+    input.onchange = async () => {
       var _a;
-      const file = (_a = e.target.files) == null ? void 0 : _a[0];
+      const file = (_a = input.files) == null ? void 0 : _a[0];
       if (!file) return;
-      const text = await file.text();
+      let data;
       try {
-        const imported = JSON.parse(text);
-        this.plugin.settings = normalizeSettings(imported);
-        await this.plugin.saveSettings();
-        this.display();
+        data = JSON.parse(await file.text());
       } catch (err) {
-        console.error("Failed to import settings:", err);
+        console.error("Failed to read settings file:", err);
       }
+      const { settings, rejected, recognised } = parseSettings(data);
+      if (!recognised) {
+        new import_obsidian.Notice("That file isn't a Style Tweaks settings file. Nothing was changed.");
+        return;
+      }
+      await this.replaceSettings(settings);
+      new import_obsidian.Notice(rejected.length === 0 ? "Settings imported." : `Settings imported. ${describeRejected(rejected)}`);
     };
     input.click();
   }
   resetSettings() {
-    new ConfirmResetModal(this.app, async () => {
-      this.plugin.settings = Object.assign({}, DEFAULT_SETTINGS);
-      await this.plugin.saveSettings();
-      this.display();
-    }).open();
+    new ConfirmResetModal(this.app, () => this.replaceSettings({ ...DEFAULT_SETTINGS })).open();
   }
 };
-function normalizeSettings(imported) {
-  const settings = Object.assign({}, DEFAULT_SETTINGS);
-  if (!imported || typeof imported !== "object") {
-    return settings;
-  }
-  for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    const value = imported[key];
-    if (typeof value === typeof DEFAULT_SETTINGS[key]) {
-      settings[key] = value;
-    }
-  }
-  return settings;
-}
 var ConfirmResetModal = class extends import_obsidian.Modal {
   constructor(app, onConfirm) {
     super(app);
@@ -375,13 +343,14 @@ var ConfirmResetModal = class extends import_obsidian.Modal {
 function buildCSS(settings) {
   const css = [];
   if (settings.generalFontSize) {
+    const size = settings.generalFontSize.replace(/^(.+)%$/, (_, percent) => `${Number(percent) / 100}rem`).replace(/([\d.])em$/i, "$1rem");
     css.push(`
 .markdown-preview-view,
 .markdown-source-view,
 .markdown-reading-view,
 .cm-content,
 body {
-    font-size: ${settings.generalFontSize} !important;
+    font-size: ${size} !important;
 }
         `);
   }
@@ -799,7 +768,9 @@ var AstraeaPlugin = class extends import_obsidian2.Plugin {
     removeLangBadges();
   }
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const { settings, rejected } = parseSettings(await this.loadData());
+    this.settings = settings;
+    if (rejected.length > 0) new import_obsidian2.Notice(`Style Tweaks: ${describeRejected(rejected)}`);
   }
   async saveSettings() {
     await this.saveData(this.settings);

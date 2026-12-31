@@ -1,0 +1,50 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { Page } from 'playwright';
+import { closeBrowser, openPage } from './browser/openPage';
+
+let page: Page;
+beforeAll(async () => { page = await openPage('cssPage.ts'); });
+afterAll(closeBrowser);
+
+it('never lets an accepted value disturb another rule', async () => {
+    const result = await page.evaluate(() => {
+        const { buildCSS, parseSettings, DEFAULT_SETTINGS } = window as any;
+        const style = document.head.appendChild(document.createElement('style'));
+        const selectors = (settings: unknown) => {
+            style.textContent = buildCSS(settings);
+            return [...style.sheet!.cssRules].map(rule => (rule as CSSStyleRule).selectorText).join('|');
+        };
+        const parts = ['1', '.5', 'px', 'em', '%', 'Inter', 'Fira Code', '"', "'", ',', ' ', '{', '}', '(', ')', ';',
+            '/*', '*/', '\\', '#', 'abc', '#a1b2c3', '-', 'var(--x)', '\n', '<', '!', ':', 'é'];
+        const keys = ['generalFont', 'generalFontSize', 'generalFontColor', 'headerTitleFont', 'headerFontSize', 'headerTitleSize', 'lineHeight'];
+        const samples: Record<string, string> = {
+            generalFont: 'Inter', generalFontSize: '16px', generalFontColor: '#000000', headerTitleFont: 'Inter',
+            headerFontSize: '16px', headerTitleSize: '1', lineHeight: '1',
+        };
+        let seed = 7, accepted = 0;
+        const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+        const broken: string[] = [];
+        for (let i = 0; i < 40000; i++) {
+            const key = keys[next(keys.length)];
+            const value = Array.from({ length: 1 + next(5) }, () => parts[next(parts.length)]).join('');
+            const parsed = parseSettings({ [key]: value });
+            if (parsed.rejected.length > 0 || parsed.settings[key] === '') continue;
+            accepted++;
+            const base = { ...DEFAULT_SETTINGS, enableHeaderSizing: key === 'headerTitleSize' };
+            if (selectors({ ...base, [key]: parsed.settings[key] }) !== selectors({ ...base, [key]: samples[key] })) broken.push(`${key}: ${value}`);
+        }
+        return { accepted, broken };
+    });
+    expect(result.broken).toEqual([]);
+    expect(result.accepted).toBeGreaterThan(500);
+});
+
+it.each(['20px', '1.25em', '125%', '1.25rem'])('applies a general font size of %s once, however deeply views nest', async (generalFontSize) => {
+    const size = await page.evaluate((generalFontSize) => {
+        const { buildCSS, DEFAULT_SETTINGS } = window as any;
+        document.body.innerHTML = `<style>${buildCSS({ ...DEFAULT_SETTINGS, generalFontSize })}</style>
+            <div class="markdown-source-view"><div class="cm-content"><div class="markdown-preview-view"><p>text</p></div></div></div>`;
+        return getComputedStyle(document.querySelector('p')!).fontSize;
+    }, generalFontSize);
+    expect(size).toBe('20px');
+});

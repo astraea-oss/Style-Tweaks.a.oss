@@ -5,13 +5,18 @@ export function buildCSS(settings: AstraeaSettings): string {
 
     // App Styling
     if (settings.generalFontSize) {
+        // These elements nest, so a size relative to the parent would multiply.
+        // In rem, it is relative to Obsidian's own font size instead.
+        const size = settings.generalFontSize
+            .replace(/^(.+)%$/, (_, percent) => `${Number(percent) / 100}rem`)
+            .replace(/([\d.])em$/i, '$1rem');
         css.push(`
 .markdown-preview-view,
 .markdown-source-view,
 .markdown-reading-view,
 .cm-content,
 body {
-    font-size: ${settings.generalFontSize} !important;
+    font-size: ${size} !important;
 }
         `);
     }
