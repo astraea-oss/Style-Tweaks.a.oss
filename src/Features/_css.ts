@@ -318,15 +318,17 @@ ${h.looseText} {
     --badge-tint: 40%;
 }
 
-/* A scrolling pre would stop the badge from following the page */
+/* A scrolling block would stop the badge from following the page, so its scroller scrolls instead */
 .astraea-has-badge {
     position: relative;
     overflow: visible !important;
 }
 
-.astraea-has-badge > code {
-    display: block;
-    overflow-x: auto;
+/* Looks like nothing is there: styles meant for a block must not apply to it a second time */
+.astraea-has-badge > .astraea-code-scroller {
+    all: unset !important;
+    display: block !important;
+    overflow: auto hidden !important;
 }
 
 /* So would a callout. One with a table must keep scrolling sideways */

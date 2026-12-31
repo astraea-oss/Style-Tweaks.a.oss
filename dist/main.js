@@ -627,15 +627,17 @@ ${h.looseText} {
     --badge-tint: 40%;
 }
 
-/* A scrolling pre would stop the badge from following the page */
+/* A scrolling block would stop the badge from following the page, so its scroller scrolls instead */
 .astraea-has-badge {
     position: relative;
     overflow: visible !important;
 }
 
-.astraea-has-badge > code {
-    display: block;
-    overflow-x: auto;
+/* Looks like nothing is there: styles meant for a block must not apply to it a second time */
+.astraea-has-badge > .astraea-code-scroller {
+    all: unset !important;
+    display: block !important;
+    overflow: auto hidden !important;
 }
 
 /* So would a callout. One with a table must keep scrolling sideways */
@@ -746,7 +748,7 @@ var LanguageBadges = class {
     plugin.registerEditorExtension(this.editorExtensions);
     plugin.registerMarkdownPostProcessor((el) => {
       if (this.shown) addRenderedBadges(el);
-    });
+    }, 1e4);
     plugin.register(() => this.show(false));
   }
   update(settings) {
@@ -796,12 +798,19 @@ function addRenderedBadges(el) {
     const pre = code.parentElement;
     if (pre.isContentEditable) return;
     const language = parseLanguage((_b = (_a = code.className.match(/language-(\S+)/)) == null ? void 0 : _a[1]) != null ? _b : "");
-    if (!language || pre.querySelector(".astraea-badge-rail") || pre.closest(DRAWN_WITHOUT_POST_PROCESSORS)) return;
+    if (!language || pre.closest(`.astraea-has-badge, ${DRAWN_WITHOUT_POST_PROCESSORS}`)) return;
     const { rail, badge } = createRail(pre.ownerDocument, () => {
       var _a2;
       return ((_a2 = code.textContent) != null ? _a2 : "").replace(/\n$/, "");
     });
     badge.textContent = language;
+    const scroller = pre.ownerDocument.createElement("pre");
+    scroller.className = "astraea-code-scroller";
+    code.replaceWith(scroller);
+    scroller.appendChild(code);
+    new MutationObserver(() => {
+      pre.classList.add(...Array.from(scroller.classList).filter((name) => name.startsWith("language-")));
+    }).observe(scroller, { attributeFilter: ["class"] });
     pre.classList.add("astraea-has-badge");
     pre.appendChild(rail);
     labelledBlocks.add(new WeakRef(pre));
@@ -813,6 +822,8 @@ function removeRenderedBadges() {
     const pre = block.deref();
     pre == null ? void 0 : pre.classList.remove("astraea-has-badge");
     (_a = pre == null ? void 0 : pre.querySelector(".astraea-badge-rail")) == null ? void 0 : _a.remove();
+    const scroller = pre == null ? void 0 : pre.querySelector(".astraea-code-scroller");
+    scroller == null ? void 0 : scroller.replaceWith(...Array.from(scroller.childNodes));
   });
   labelledBlocks.clear();
 }

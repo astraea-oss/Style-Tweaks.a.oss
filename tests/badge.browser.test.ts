@@ -177,3 +177,65 @@ it('copies the code of a callout that was already on screen', async () => {
     await page.locator('#editor section .astraea-lang-badge').click();
     expect(await page.evaluate(() => (window as any).copied)).toEqual(['a']);
 });
+
+/** The height of every code block, on its own and in callouts, and how far apart its first and last characters are. */
+const blockSizes = () => page.evaluate(() => [...document.querySelectorAll('#reading code, #editor section code')].map((code) => {
+    let block: Element = code;
+    while (block.parentElement!.closest('pre')) block = block.parentElement!.closest('pre')!;
+    const text = document.createTreeWalker(code, NodeFilter.SHOW_TEXT).nextNode() as Text;
+    const top = (at: number) => {
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        return range.getBoundingClientRect().top;
+    };
+    return { height: block.getBoundingClientRect().height, lines: top(text.data.trimEnd().length - 1) - top(0) };
+}));
+
+// At 1.3 the block's lines and the code's own are about equally tall, and neither alone sets the spacing
+it.each(['', '1', '1.3', '1.4', '2', '30px'])('keeps the height and line spacing of code blocks with a line height of "%s"', async (lineHeight) => {
+    await update({ lineHeight });
+    for (let i = 0; i < 3; i++) await scroll('.cm-scroller', 1e6); // Taller lines are only measured once in sight
+    const before = await blockSizes();
+    expect(await page.locator('#editor section').count()).toBe(1);
+    await update({ showCodeBlockBadge: true });
+    expect(await labels('#editor section')).toEqual(['css']);
+    expect(await blockSizes()).toEqual(before);
+    await update({ showCodeBlockBadge: false });
+    expect(await blockSizes()).toEqual(before);
+});
+
+it.each(['pre', 'pre-wrap'])('wraps or scrolls long lines as it would without the badge, with white-space: %s', async (whiteSpace) => {
+    const look = () => page.evaluate((whiteSpace) => {
+        const code = document.querySelector<HTMLElement>('#reading code')!;
+        code.style.whiteSpace = whiteSpace;
+        if (!code.textContent!.startsWith('wide')) code.prepend('wide '.repeat(100) + '\n');
+        const reading = document.querySelector('#reading')!;
+        const scrolls = (el: Element | null): boolean => !!el && el !== reading && (el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto' || scrolls(el.parentElement));
+        return { scrolls: scrolls(code), pageScrolls: reading.scrollWidth > reading.clientWidth, height: reading.querySelector('pre')!.getBoundingClientRect().height };
+    }, whiteSpace);
+    const before = await look();
+    expect(before).toMatchObject({ scrolls: whiteSpace === 'pre', pageScrolls: false });
+    await update({ showCodeBlockBadge: true });
+    expect(await look()).toEqual(before);
+});
+
+it('leaves the styling of inline code off code blocks', async () => {
+    await update({ showCodeBlockBadge: true, backtickBg: '#ff0000' });
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#reading code')!).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+});
+
+it('leaves blocks alone that another plugin draws as something else', async () => {
+    await page.evaluate(() => (window as any).addDiagramPlugin());
+    await update({ showCodeBlockBadge: true });
+    expect(await page.locator('#reading figure').count()).toBe(2);
+    expect(await page.locator('#reading .astraea-has-badge').count()).toBe(0);
+});
+
+it('keeps the language class that the highlighter puts on a block after it was given a badge', async () => {
+    await update({ showCodeBlockBadge: true });
+    // Prism, which Obsidian loads late, marks the pre around the code it has highlighted
+    await page.evaluate(() => document.querySelector('#reading code')!.parentElement!.classList.add('language-ts'));
+    await settle();
+    expect(await page.locator('#reading > pre').first().getAttribute('class')).toContain('language-ts');
+});

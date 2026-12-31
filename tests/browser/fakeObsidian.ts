@@ -84,7 +84,7 @@ export class Plugin {
     addSettingTab() { }
     register(run: () => void) { this.cleanups.push(run); }
     registerEditorExtension(extension: unknown[]) { this.app.editorExtensions = extension; }
-    registerMarkdownPostProcessor(run: (el: HTMLElement) => void) { this.app.postProcessors.push(run); }
+    registerMarkdownPostProcessor(run: (el: HTMLElement) => void, sortOrder = 0) { this.app.postProcessors.push({ run, sortOrder }); }
     onunload() { }
     unload() { this.onunload(); this.cleanups.forEach(run => run()); }
 }

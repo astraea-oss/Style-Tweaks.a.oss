@@ -1,7 +1,7 @@
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import StyleTweaks from '../../src/main';
-import { MarkdownView, notices } from './fakeObsidian';
+import { MarkdownView, notices, Plugin } from './fakeObsidian';
 
 const longCode = Array.from({ length: 300 }, (_, i) => `line ${i};`).join('\n');
 const callout = '> [!note]\n> ```css\n> a\n> ```';
@@ -14,13 +14,21 @@ document.body.innerHTML = `
         .cm-editor { height: 280px } .cm-scroller { overflow-y: auto }
         .cm-sizer, .cm-contentContainer { display: flex; align-items: stretch } .cm-sizer { flex-direction: column; width: 100% }
         .cm-content { flex: 1 } .callout { overflow: hidden } .callout-content { overflow-x: auto }
-        .markdown-rendered pre { overflow-x: auto } .copy-code-button { display: block }
+        .markdown-rendered pre { overflow-x: auto } .copy-code-button { display: block; position: absolute }
+        /* Obsidian's own values: the code is smaller than the block around it, so lines are spaced by the block */
+        .markdown-rendered { font: 16px/1.5 sans-serif }
+        .markdown-rendered pre { padding: 12px 16px; min-height: 38px; background: #eee; white-space: pre-wrap }
+        .markdown-rendered pre code { font-size: 0.875em; font-family: monospace }
+        code[class*=language-] { line-height: 1.5; white-space: pre-wrap; word-wrap: break-word }
     </style>
     <div class="markdown-source-view mod-cm6" id="editor"></div>
     <div class="markdown-preview-view markdown-rendered" id="reading"></div>`;
 
 const app: any = { postProcessors: [], editorExtensions: [] };
-const process = (el: HTMLElement) => app.postProcessors.forEach((run: (el: HTMLElement) => void) => run(el));
+// Like Obsidian, runs lower sort orders first
+const process = (el: HTMLElement) => [...app.postProcessors]
+    .sort((a: any, b: any) => a.sortOrder - b.sortOrder)
+    .forEach(({ run }: any) => run(el));
 
 // Live Preview draws callouts itself, in place of their lines, and hides folded lines.
 // Like Obsidian 1.16.2, it draws each callout once and reuses that element until its text
@@ -30,6 +38,7 @@ class Callout extends WidgetType {
     toDOM() {
         if (this.el) return this.el;
         this.el = document.createElement('section');
+        this.el.className = 'markdown-rendered';
         this.el.innerHTML = '<pre><code class="language-css">a</code></pre>';
         process(this.el);
         return this.el;
@@ -109,4 +118,13 @@ Object.assign(window, {
     },
     calloutAt, calloutEnd: calloutAt + callout.length,
     unload: () => plugin.unload(),
+    /** Another plugin, loaded later, that draws `ts` blocks as something else. */
+    addDiagramPlugin() {
+        new Plugin(app, null).registerMarkdownPostProcessor((el) => {
+            el.querySelectorAll('code.language-ts').forEach((code) => {
+                const diagram = document.createElement('figure');
+                code.parentElement!.replaceWith(diagram);
+            });
+        });
+    },
 });

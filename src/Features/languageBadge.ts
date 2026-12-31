@@ -19,9 +19,10 @@ export class LanguageBadges {
 
     constructor(private readonly plugin: Plugin) {
         plugin.registerEditorExtension(this.editorExtensions);
+        // Last, so that plugins that replace a code block with something else find it as Obsidian made it
         plugin.registerMarkdownPostProcessor((el) => {
             if (this.shown) addRenderedBadges(el);
-        });
+        }, 10000);
         plugin.register(() => this.show(false));
     }
 
@@ -84,10 +85,21 @@ function addRenderedBadges(el: HTMLElement): void {
         const pre = code.parentElement as HTMLElement;
         if (pre.isContentEditable) return; // Would become part of the note
         const language = parseLanguage(code.className.match(/language-(\S+)/)?.[1] ?? '');
-        if (!language || pre.querySelector('.astraea-badge-rail') || pre.closest(DRAWN_WITHOUT_POST_PROCESSORS)) return;
+        if (!language || pre.closest(`.astraea-has-badge, ${DRAWN_WITHOUT_POST_PROCESSORS}`)) return;
 
         const { rail, badge } = createRail(pre.ownerDocument, () => (code.textContent ?? '').replace(/\n$/, ''));
         badge.textContent = language;
+        // Sideways scrolling moves from the block to this scroller, so that the badge can follow
+        // the page. The code can't scroll by itself: as a box of its own it would lose the block's
+        // line spacing. A pre, so that styles for `pre > code` and `:not(pre) > code` still fit.
+        const scroller = pre.ownerDocument.createElement('pre');
+        scroller.className = 'astraea-code-scroller';
+        code.replaceWith(scroller);
+        scroller.appendChild(code);
+        // Obsidian may highlight the code after this, and marks the pre around it with the language
+        new MutationObserver(() => {
+            pre.classList.add(...Array.from(scroller.classList).filter(name => name.startsWith('language-')));
+        }).observe(scroller, { attributeFilter: ['class'] });
         pre.classList.add('astraea-has-badge');
         pre.appendChild(rail);
         labelledBlocks.add(new WeakRef(pre));
@@ -99,6 +111,8 @@ function removeRenderedBadges(): void {
         const pre = block.deref();
         pre?.classList.remove('astraea-has-badge');
         pre?.querySelector('.astraea-badge-rail')?.remove();
+        const scroller = pre?.querySelector('.astraea-code-scroller');
+        scroller?.replaceWith(...Array.from(scroller.childNodes));
     });
     labelledBlocks.clear();
 }
