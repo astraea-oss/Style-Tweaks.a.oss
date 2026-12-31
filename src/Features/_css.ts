@@ -21,11 +21,13 @@ export function buildCSS(settings: AstraeaSettings): string {
 
     // App Styling
     if (settings.generalFontSize) {
-        // These elements nest, so a size relative to the parent would multiply.
-        // In rem, it is relative to Obsidian's own font size instead.
-        const size = settings.generalFontSize
-            .replace(/^(.+)%$/, (_, percent) => `${Number(percent) / 100}rem`)
-            .replace(/([\d.])em$/i, '$1rem');
+        // These elements nest, so a size relative to the parent would multiply. Make it
+        // relative to Obsidian's own font size instead. That is also the root font size,
+        // except in pop-out windows, where rem would multiply too.
+        const relative = settings.generalFontSize.match(/^([\d.]+)(r?em|%)$/i);
+        const size = relative
+            ? `calc(var(--font-text-size, 1rem) * ${Number(relative[1]) / (relative[2] === '%' ? 100 : 1)})`
+            : settings.generalFontSize;
         css.push(`
 .markdown-preview-view,
 .markdown-source-view,
@@ -270,10 +272,9 @@ ${h.looseText} {
     // Language badge. The elements come from languageBadge.ts
     if (settings.showCodeBlockBadge) {
         css.push(`
+/* No top or left, so it stays where its container starts */
 .astraea-badge-layer {
     position: absolute;
-    top: 0;
-    left: 0;
     z-index: 1;
 }
 
@@ -326,6 +327,12 @@ ${h.looseText} {
 .astraea-has-badge > code {
     display: block;
     overflow-x: auto;
+}
+
+/* So would a callout. One with a table must keep scrolling sideways */
+.callout:has(.astraea-has-badge):not(:has(table)),
+.callout:has(.astraea-has-badge):not(:has(table)) > .callout-content {
+    overflow: clip;
 }
 
 /* The badge replaces Obsidian's own language label and copy button */

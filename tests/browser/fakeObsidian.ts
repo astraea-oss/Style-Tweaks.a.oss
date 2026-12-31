@@ -16,7 +16,13 @@ proto.createSpan = function (options: object) { return this.createEl('span', opt
 export const notices: string[] = [];
 export class Notice { constructor(message: string) { notices.push(message); } }
 
-export class Modal { }
+export class Modal {
+    contentEl = document.createElement('div');
+    onOpen() { }
+    onClose() { }
+    open() { document.body.append(this.contentEl); this.onOpen(); }
+    close() { this.onClose(); this.contentEl.remove(); }
+}
 export class PluginSettingTab {
     containerEl = document.body.appendChild(document.createElement('div'));
     constructor(public app: unknown, public plugin: unknown) { }
@@ -70,7 +76,18 @@ export class Setting {
     addExtraButton(build: (c: any) => void) { return this.add('button', '', build); }
 }
 
-export class Plugin { }
+export class Plugin {
+    private cleanups: (() => void)[] = [];
+    constructor(public app: any, private data: unknown) { }
+    loadData() { return Promise.resolve(this.data); }
+    saveData(data: unknown) { this.data = data; return Promise.resolve(); }
+    addSettingTab() { }
+    register(run: () => void) { this.cleanups.push(run); }
+    registerEditorExtension(extension: unknown[]) { this.app.editorExtensions = extension; }
+    registerMarkdownPostProcessor(run: (el: HTMLElement) => void) { this.app.postProcessors.push(run); }
+    onunload() { }
+    unload() { this.onunload(); this.cleanups.forEach(run => run()); }
+}
 export class MarkdownView {
     previewMode = { rerender: () => this.render() };
     constructor(public containerEl: HTMLElement, private render: () => void) { }

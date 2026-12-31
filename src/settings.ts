@@ -124,7 +124,8 @@ export interface ParsedSettings {
 // comment in a value would disable every rule after it.
 const NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
 const FONT_WORD = '-?[a-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*';
-const FONT_FAMILY = `(?:"[\\w\\u0080-\\uffff .&+-]+"|'[\\w\\u0080-\\uffff .&+-]+'|var\\(--[\\w-]+\\)|${FONT_WORD}(?: +${FONT_WORD})*)`;
+const VARIABLE = 'var\\(--[\\w-]+\\)';
+const FONT_FAMILY = `(?:"[\\w\\u0080-\\uffff .&+-]+"|'[\\w\\u0080-\\uffff .&+-]+'|var\\(--[\\w-]+(?:, *${FONT_WORD}(?: +${FONT_WORD})*)?\\)|${FONT_WORD}(?: +${FONT_WORD})*)`;
 
 const matches = (pattern: string) => {
     const regex = new RegExp(`^(?:${pattern})$`, 'i');
@@ -134,9 +135,13 @@ const isColor = matches('#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})');
 const isFont = matches(`${FONT_FAMILY}(?: *, *${FONT_FAMILY})*`);
 const isWeight = matches('normal|bold|[1-9]00');
 const isNumber = matches(NUMBER);
-const isLength = matches(`${NUMBER}(?:px|pt|em|rem|%)`);
+const isLength = matches(`${NUMBER}(?:px|pt|em|rem|vw|vh|%)`);
+// Simple sums only: no nested brackets, and no slash next to a star, which could open a comment
+const isComputed = matches(`${VARIABLE}|calc\\((?:[\\w.%+ -]|[*/](?![*/]))+\\)`);
+const isSizeName = matches('(?:x{1,2}-)?small|medium|(?:x{1,3}-)?large');
 const isMultiplier = (value: string) => isNumber(value) && Number(value) > 0;
-const isSize = (value: string) => isLength(value) && parseFloat(value) > 0;
+const isSize = (value: string) =>
+    (isLength(value) && parseFloat(value) > 0) || isComputed(value) || isSizeName(value);
 
 const TEXT_RULES: Record<TextKey, (value: string) => boolean> = {
     generalFontSize: isSize,
@@ -156,7 +161,7 @@ const TEXT_RULES: Record<TextKey, (value: string) => boolean> = {
     codeBlockBgColor: isColor,
     backtickFont: isColor,
     backtickBg: isColor,
-    lineHeight: value => isMultiplier(value) || isSize(value),
+    lineHeight: value => value === 'normal' || isMultiplier(value) || (isSize(value) && !isSizeName(value)),
 };
 
 /** Tidies a text value, or returns null if it cannot be used. An empty value means unset. */

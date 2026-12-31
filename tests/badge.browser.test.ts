@@ -42,9 +42,10 @@ it('follows settings, including the plugin switch, and cleans up on unload', asy
     expect(await shown()).toEqual([false, false]);
     await update({ showCodeBlockBadge: true });
     expect(await shown()).toEqual([true, true]);
-    await update({ showCodeBlockBadge: true, pluginEnabled: false });
+    await update({ pluginEnabled: false });
     expect(await shown()).toEqual([false, false]);
-    await update({ showCodeBlockBadge: true });
+    await update({ pluginEnabled: true });
+    expect(await shown()).toEqual([true, true]);
     await page.evaluate(() => (window as any).unload());
     await settle();
     expect(await shown()).toEqual([false, false]);
@@ -62,17 +63,61 @@ it.each([['#editor', '.cm-scroller'], ['#reading', '#reading']])('stays in sight
 it('labels each block with a language, except those Live Preview draws itself', async () => {
     await update({ showCodeBlockBadge: true });
     await scroll('.cm-scroller', 1e6);
-    expect(await labels('#editor')).toEqual(['ts', 'python']);
-    expect(await labels('#reading')).toEqual(['ts']);
+    expect(await labels('.astraea-badge-layer')).toEqual(['ts', 'python', 'go']);
+    expect(await labels('#editor section')).toEqual(['css']);
+    expect(await labels('#reading')).toEqual(['ts', 'ts']);
 });
 
 it('copies the code when clicked, wherever the block has been scrolled to', async () => {
     await update({ showCodeBlockBadge: true });
     await scroll('.cm-scroller', 1500);
-    await page.locator('#editor .astraea-lang-badge').click();
-    await page.locator('#reading .astraea-lang-badge').click();
+    await page.locator('#editor .astraea-lang-badge').first().click();
+    await page.locator('#reading .astraea-lang-badge').first().click();
     await scroll('.cm-scroller', 1e6);
     await page.locator('#editor .astraea-lang-badge', { hasText: 'python' }).click();
     const { copied, longCode } = await page.evaluate(() => ({ copied: (window as any).copied, longCode: (window as any).longCode }));
     expect(copied).toEqual([longCode, longCode, 'b = 1\n  c']);
+});
+
+it('stays in sight inside a long callout', async () => {
+    await update({ showCodeBlockBadge: true });
+    const below = await page.evaluate(() => {
+        const reading = document.querySelector('#reading')!;
+        const callout = reading.querySelector('.callout')!;
+        reading.scrollTop += callout.getBoundingClientRect().top - reading.getBoundingClientRect().top + 1500;
+        return callout.querySelector('.astraea-lang-badge')!.getBoundingClientRect().top - reading.getBoundingClientRect().top;
+    });
+    expect(Math.round(below)).toBe(6);
+});
+
+it('moves with the text when the properties above it grow', async () => {
+    await update({ showCodeBlockBadge: true });
+    const before = await offset('#editor');
+    await page.evaluate(() => { document.querySelector<HTMLElement>('#properties')!.style.height = '120px'; });
+    expect(await offset('#editor')).toBe(before + 100);
+});
+
+it('hides the badges of blocks folded under a heading', async () => {
+    await update({ showCodeBlockBadge: true });
+    await scroll('.cm-scroller', 1e6);
+    await page.evaluate(() => (window as any).fold());
+    await scroll('.cm-scroller', 1e6);
+    expect(await labels('.astraea-badge-layer')).not.toContain('go');
+});
+
+it("replaces Obsidian's own label and copy button only while badges are on", async () => {
+    const visible = () => page.evaluate(() => ['.code-block-flair', '.code-block-flair:has(svg)', '#reading .copy-code-button']
+        .map(selector => getComputedStyle(document.querySelector(selector)!).display !== 'none'));
+    expect(await visible()).toEqual([true, true, true]);
+    await update({ showCodeBlockBadge: true });
+    expect(await visible()).toEqual([false, true, false]);
+});
+
+it('adds and removes the badge of a callout already on screen', async () => {
+    await scroll('.cm-scroller', 1e6);
+    expect(await page.locator('#editor section').count()).toBe(1);
+    await update({ showCodeBlockBadge: true });
+    expect(await labels('#editor section')).toEqual(['css']);
+    await update({ showCodeBlockBadge: false });
+    expect(await labels('#editor section')).toEqual([]);
 });

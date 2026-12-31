@@ -89,7 +89,8 @@ var SETTING_NAMES = {
 };
 var NUMBER = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
 var FONT_WORD = "-?[a-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*";
-var FONT_FAMILY = `(?:"[\\w\\u0080-\\uffff .&+-]+"|'[\\w\\u0080-\\uffff .&+-]+'|var\\(--[\\w-]+\\)|${FONT_WORD}(?: +${FONT_WORD})*)`;
+var VARIABLE = "var\\(--[\\w-]+\\)";
+var FONT_FAMILY = `(?:"[\\w\\u0080-\\uffff .&+-]+"|'[\\w\\u0080-\\uffff .&+-]+'|var\\(--[\\w-]+(?:, *${FONT_WORD}(?: +${FONT_WORD})*)?\\)|${FONT_WORD}(?: +${FONT_WORD})*)`;
 var matches = (pattern) => {
   const regex = new RegExp(`^(?:${pattern})$`, "i");
   return (value) => regex.test(value);
@@ -98,9 +99,11 @@ var isColor = matches("#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})");
 var isFont = matches(`${FONT_FAMILY}(?: *, *${FONT_FAMILY})*`);
 var isWeight = matches("normal|bold|[1-9]00");
 var isNumber = matches(NUMBER);
-var isLength = matches(`${NUMBER}(?:px|pt|em|rem|%)`);
+var isLength = matches(`${NUMBER}(?:px|pt|em|rem|vw|vh|%)`);
+var isComputed = matches(`${VARIABLE}|calc\\((?:[\\w.%+ -]|[*/](?![*/]))+\\)`);
+var isSizeName = matches("(?:x{1,2}-)?small|medium|(?:x{1,3}-)?large");
 var isMultiplier = (value) => isNumber(value) && Number(value) > 0;
-var isSize = (value) => isLength(value) && parseFloat(value) > 0;
+var isSize = (value) => isLength(value) && parseFloat(value) > 0 || isComputed(value) || isSizeName(value);
 var TEXT_RULES = {
   generalFontSize: isSize,
   generalFontColor: isColor,
@@ -119,7 +122,7 @@ var TEXT_RULES = {
   codeBlockBgColor: isColor,
   backtickFont: isColor,
   backtickBg: isColor,
-  lineHeight: (value) => isMultiplier(value) || isSize(value)
+  lineHeight: (value) => value === "normal" || isMultiplier(value) || isSize(value) && !isSizeName(value)
 };
 function parseTextValue(key, raw) {
   if (typeof raw !== "string" && typeof raw !== "number") return null;
@@ -357,7 +360,8 @@ var FILE_TITLE = ".inline-title";
 function buildCSS(settings) {
   const css = [];
   if (settings.generalFontSize) {
-    const size = settings.generalFontSize.replace(/^(.+)%$/, (_, percent) => `${Number(percent) / 100}rem`).replace(/([\d.])em$/i, "$1rem");
+    const relative = settings.generalFontSize.match(/^([\d.]+)(r?em|%)$/i);
+    const size = relative ? `calc(var(--font-text-size, 1rem) * ${Number(relative[1]) / (relative[2] === "%" ? 100 : 1)})` : settings.generalFontSize;
     css.push(`
 .markdown-preview-view,
 .markdown-source-view,
@@ -577,10 +581,9 @@ ${h.looseText} {
   }
   if (settings.showCodeBlockBadge) {
     css.push(`
+/* No top or left, so it stays where its container starts */
 .astraea-badge-layer {
     position: absolute;
-    top: 0;
-    left: 0;
     z-index: 1;
 }
 
@@ -635,6 +638,12 @@ ${h.looseText} {
     overflow-x: auto;
 }
 
+/* So would a callout. One with a table must keep scrolling sideways */
+.callout:has(.astraea-has-badge):not(:has(table)),
+.callout:has(.astraea-has-badge):not(:has(table)) > .callout-content {
+    overflow: clip;
+}
+
 /* The badge replaces Obsidian's own language label and copy button */
 .markdown-source-view .code-block-flair:not(:has(svg)),
 .astraea-has-badge > .copy-code-button {
@@ -674,8 +683,10 @@ var import_view = require("@codemirror/view");
 var import_obsidian2 = require("obsidian");
 
 // src/Features/codeFences.ts
-var OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}|~{3,})(.*)$/;
-var CLOSING = /^[\s>]*(`{3,}|~{3,})\s*$/;
+var OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(?:\[.\]\s+)?(`{3,}|~{3,})(.*)$/;
+var CLOSING = /^ {0,3}(`{3,}|~{3,})\s*$/;
+var LIST_ITEM = /^[\s>]*(?:[-*+]|\d+[.)])\s/;
+var INDENTED_CODE = /^(?: {4}| {0,3}\t)/;
 function parseLanguage(info) {
   var _a, _b;
   return (_b = (_a = info.trim().match(/^[^\s{`]+/)) == null ? void 0 : _a[0]) != null ? _b : "";
@@ -685,13 +696,14 @@ function findCodeBlocks(lines) {
   const blocks = [];
   let open = null;
   let number = 0;
+  let inList = false;
   for (const line of lines) {
     number++;
     if (open) {
       const leftQuote = open.block.prefix.includes(">") && !/^\s*>/.test(line);
       if (!leftQuote) {
         open.block.lastLine = number;
-        const closing = (_a = line.match(CLOSING)) == null ? void 0 : _a[1];
+        const closing = (_a = stripPrefix(line, open.block.prefix).match(CLOSING)) == null ? void 0 : _a[1];
         if (closing && closing[0] === open.fence[0] && closing.length >= open.fence.length) {
           open.block.closed = true;
           open = null;
@@ -700,6 +712,9 @@ function findCodeBlocks(lines) {
       }
       open = null;
     }
+    if (LIST_ITEM.test(line)) inList = true;
+    else if (/^\S/.test(line)) inList = false;
+    if (!inList && INDENTED_CODE.test(line)) continue;
     const opening = line.match(OPENING);
     if (!opening) continue;
     const [, prefix, fence, info] = opening;
@@ -748,6 +763,7 @@ var LanguageBadges = class {
         if (!this.shown) removeReadingBadges(view.containerEl);
         if (view instanceof import_obsidian2.MarkdownView) view.previewMode.rerender(true);
       });
+      workspace.trigger("post-processor-change");
     });
   }
 };
@@ -763,7 +779,7 @@ function createRail(doc, readCode) {
     event.preventDefault();
     event.stopPropagation();
     try {
-      await ((_a = doc.defaultView) != null ? _a : window).navigator.clipboard.writeText(readCode());
+      await ((_a = badge.ownerDocument.defaultView) != null ? _a : window).navigator.clipboard.writeText(readCode());
       new import_obsidian2.Notice("Copied to your clipboard");
     } catch (err) {
       console.error("Failed to copy code:", err);
@@ -801,7 +817,6 @@ var EditorBadges = class {
     this.rails = [];
     this.layer = view.dom.ownerDocument.createElement("div");
     this.layer.className = "astraea-badge-layer";
-    view.scrollDOM.appendChild(this.layer);
     this.blocks = this.findBlocks();
     this.place();
   }
@@ -825,10 +840,12 @@ var EditorBadges = class {
   measure() {
     const { view } = this;
     const { doc } = view.state;
-    const scroller = view.scrollDOM.getBoundingClientRect();
+    const container = view.contentDOM.parentElement;
+    if (container && this.layer.parentElement !== container) container.appendChild(this.layer);
+    const layer = this.layer.getBoundingClientRect();
     const content = view.contentDOM.getBoundingClientRect();
-    const documentTop = view.documentTop - scroller.top + view.scrollDOM.scrollTop;
-    const left = content.left - scroller.left + view.scrollDOM.scrollLeft;
+    const documentTop = view.documentTop - layer.top;
+    const left = content.left - layer.left;
     const placements = [];
     for (const block of this.blocks) {
       if (block.lastLine > doc.lines) continue;
@@ -837,6 +854,7 @@ var EditorBadges = class {
       if (to < view.viewport.from || from > view.viewport.to) continue;
       const first = view.lineBlockAt(from);
       if (typeof first.type === "number" && first.type !== import_view.BlockType.Text) continue;
+      if (first.from < from) continue;
       const { top } = first;
       const height = view.lineBlockAt(to).bottom - top;
       placements.push({ block, top: documentTop + top, left, width: content.width, height });

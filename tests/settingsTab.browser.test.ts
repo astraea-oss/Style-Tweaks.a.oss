@@ -56,6 +56,14 @@ it.each(['null', '["a"]', '{"theme":"dark"}', 'not json'])('refuses to import %s
     expect(notices[0]).toContain('Nothing was changed');
 });
 
+it('resets everything once confirmed', async () => {
+    await importFile('{"lineHeight":"1.6"}');
+    await page.getByText('Reset to defaults', { exact: true }).click();
+    expect((await state()).settings.lineHeight).toBe('1.6');
+    await page.getByText('Reset', { exact: true }).click();
+    expect((await state()).settings.lineHeight).toBe('');
+});
+
 it('imports what it can and names what it could not', async () => {
     await importFile('{"lineHeight":"tall","borderColor":"#112233"}');
     const { settings, notices } = await state();

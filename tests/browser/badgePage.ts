@@ -1,64 +1,93 @@
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, WidgetType } from '@codemirror/view';
-import { buildCSS } from '../../src/Features/_css';
-import { LanguageBadges } from '../../src/Features/languageBadge';
-import { DEFAULT_SETTINGS } from '../../src/settings';
+import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import StyleTweaks from '../../src/main';
 import { MarkdownView, notices } from './fakeObsidian';
 
 const longCode = Array.from({ length: 300 }, (_, i) => `line ${i};`).join('\n');
 const callout = '> [!note]\n> ```css\n> a\n> ```';
-const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\nend`;
+const note = `intro\n\n\`\`\`ts\n${longCode}\n\`\`\`\n\n${callout}\n\n- ~~~python\n  b = 1\n    c\n  ~~~\n\n# Heading\n\`\`\`go\n\`\`\`\n\nend`;
 
 document.body.innerHTML = `
-    <style id="plugin"></style>
-    <style>body { margin: 0 } .cm-editor, #reading { height: 280px; overflow-y: auto } .cm-scroller { overflow-y: auto }</style>
+    <style>
+        body { margin: 0 } #reading { height: 280px; overflow-y: auto; position: relative }
+        .cm-editor { height: 280px } .cm-scroller { overflow-y: auto }
+        .cm-sizer, .cm-contentContainer { display: flex; align-items: stretch } .cm-sizer { flex-direction: column; width: 100% }
+        .cm-content { flex: 1 } .callout { overflow: hidden } .callout-content { overflow-x: auto }
+        .markdown-rendered pre { overflow-x: auto } .copy-code-button { display: block }
+    </style>
     <div class="markdown-source-view mod-cm6" id="editor"></div>
-    <div class="markdown-preview-view" id="reading" style="position: relative"></div>`;
+    <div class="markdown-preview-view markdown-rendered" id="reading"></div>`;
 
-// Live Preview draws callouts itself, in place of their lines
-class Callout extends WidgetType { toDOM() { return document.createElement('section'); } }
+const app: any = { postProcessors: [], editorExtensions: [] };
+const process = (el: HTMLElement) => app.postProcessors.forEach((run: (el: HTMLElement) => void) => run(el));
+
+// Live Preview draws callouts itself, in place of their lines, and hides folded lines
+class Callout extends WidgetType {
+    toDOM() {
+        const el = document.createElement('section');
+        el.innerHTML = '<pre><code class="language-css">a</code></pre>';
+        process(el);
+        return el;
+    }
+}
 const calloutAt = note.indexOf(callout);
-const drawnCallout = EditorView.decorations.of(Decoration.set(
-    Decoration.replace({ widget: new Callout(), block: true }).range(calloutAt, calloutAt + callout.length)));
+const redraw = StateEffect.define<{ fold: boolean }>();
+const drawn = (fold: boolean): DecorationSet => Decoration.set([
+    Decoration.replace({ widget: new Callout(), block: true }).range(calloutAt, calloutAt + callout.length),
+    ...(fold ? [Decoration.replace({}).range(note.indexOf('# Heading') + 9, note.length)] : []),
+]);
+const drawnField = StateField.define<DecorationSet>({
+    create: () => drawn(false),
+    update: (value, tr) => {
+        const effect = tr.effects.find(e => e.is(redraw));
+        return effect ? drawn(effect.value.fold) : value.map(tr.changes);
+    },
+    provide: field => EditorView.decorations.from(field),
+});
 
-let pluginExtensions: Extension[] = [];
 const slot = new Compartment();
 const view = new EditorView({
     parent: document.querySelector('#editor')!,
-    state: EditorState.create({ doc: note, extensions: [slot.of([]), drawnCallout] }),
+    state: EditorState.create({ doc: note, extensions: [slot.of([]), drawnField] }),
 });
 
-const processors: ((el: HTMLElement) => void)[] = [];
+// Obsidian wraps the content like this after creating the editor
+const sizer = document.createElement('div');
+sizer.className = 'cm-sizer';
+sizer.innerHTML = '<div id="properties" style="height: 20px"></div><div class="cm-contentContainer"></div>';
+view.scrollDOM.append(sizer);
+sizer.querySelector('.cm-contentContainer')!.append(view.contentDOM);
+sizer.insertAdjacentHTML('beforeend', '<span class="code-block-flair">ts</span><span class="code-block-flair"><svg></svg></span>');
+
 const reading = document.querySelector<HTMLElement>('#reading')!;
 const renderReading = () => {
-    reading.innerHTML = `<p>intro</p><pre><code class="language-ts">${longCode}\n</code><button class="copy-code-button"></button></pre><pre><code>x</code></pre><div style="height: 400px"></div>`;
-    processors.forEach(run => run(reading));
+    const block = `<pre><code class="language-ts">${longCode}\n</code><button class="copy-code-button"></button></pre>`;
+    reading.innerHTML = `<p>intro</p>${block}<pre><code>x</code></pre>
+        <div class="callout"><div class="callout-content">${block}</div></div><div style="height: 400px"></div>`;
+    process(reading);
 };
-
-const unload: (() => void)[] = [];
-const badges = new LanguageBadges({
-    register: (run: () => void) => unload.push(run),
-    registerEditorExtension: (extension: Extension[]) => { pluginExtensions = extension; },
-    registerMarkdownPostProcessor: (run: (el: HTMLElement) => void) => processors.push(run),
-    app: {
-        workspace: {
-            onLayoutReady: (run: () => void) => run(),
-            updateOptions: () => view.dispatch({ effects: slot.reconfigure([...pluginExtensions]) }),
-            iterateAllLeaves: (run: (leaf: unknown) => void) => run({ view: new MarkdownView(document.body, renderReading) }),
-        },
-    },
-} as any);
 renderReading();
+
+app.workspace = {
+    onLayoutReady: (run: () => void) => run(),
+    updateOptions: () => view.dispatch({ effects: slot.reconfigure([...app.editorExtensions] as Extension[]) }),
+    iterateAllLeaves: (run: (leaf: unknown) => void) => run({ view: new MarkdownView(document.body, renderReading) }),
+    trigger: (name: string) => { if (name === 'post-processor-change') view.dispatch({ effects: redraw.of({ fold: false }) }); },
+};
 
 const copied: string[] = [];
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text); } } });
 
+const plugin = new (StyleTweaks as any)(app, null);
+const loaded = plugin.onload();
+
 Object.assign(window, {
     note, view, copied, notices, longCode,
-    update(changes: object) {
-        const settings = { ...DEFAULT_SETTINGS, ...changes };
-        document.querySelector('#plugin')!.textContent = settings.pluginEnabled ? buildCSS(settings) : '';
-        badges.update(settings);
+    fold: () => view.dispatch({ effects: redraw.of({ fold: true }) }),
+    async update(changes: object) {
+        await loaded;
+        Object.assign(plugin.settings, changes);
+        await plugin.saveSettings();
     },
-    unload: () => unload.forEach(run => run()),
+    unload: () => plugin.unload(),
 });

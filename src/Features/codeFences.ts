@@ -11,8 +11,11 @@ export interface CodeBlock {
     prefix: string;
 }
 
-const OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}|~{3,})(.*)$/;
-const CLOSING = /^[\s>]*(`{3,}|~{3,})\s*$/;
+// Quote marks, indentation and list markers, then perhaps a task's checkbox, then the fence
+const OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(?:\[.\]\s+)?(`{3,}|~{3,})(.*)$/;
+const CLOSING = /^ {0,3}(`{3,}|~{3,})\s*$/;
+const LIST_ITEM = /^[\s>]*(?:[-*+]|\d+[.)])\s/;
+const INDENTED_CODE = /^(?: {4}| {0,3}\t)/;
 
 /** The language in a fence's info string: `ts` for both `ts {1,2}` and `ts{1,2}`. */
 export function parseLanguage(info: string): string {
@@ -23,6 +26,7 @@ export function findCodeBlocks(lines: Iterable<string>): CodeBlock[] {
     const blocks: CodeBlock[] = [];
     let open: { block: CodeBlock; fence: string } | null = null;
     let number = 0;
+    let inList = false;
 
     for (const line of lines) {
         number++;
@@ -32,7 +36,7 @@ export function findCodeBlocks(lines: Iterable<string>): CodeBlock[] {
             const leftQuote = open.block.prefix.includes('>') && !/^\s*>/.test(line);
             if (!leftQuote) {
                 open.block.lastLine = number;
-                const closing = line.match(CLOSING)?.[1];
+                const closing = stripPrefix(line, open.block.prefix).match(CLOSING)?.[1];
                 if (closing && closing[0] === open.fence[0] && closing.length >= open.fence.length) {
                     open.block.closed = true;
                     open = null;
@@ -41,6 +45,11 @@ export function findCodeBlocks(lines: Iterable<string>): CodeBlock[] {
             }
             open = null;
         }
+
+        if (LIST_ITEM.test(line)) inList = true;
+        else if (/^\S/.test(line)) inList = false;
+        // Deep indentation means plain code, unless it continues a list item
+        if (!inList && INDENTED_CODE.test(line)) continue;
 
         const opening = line.match(OPENING);
         if (!opening) continue;

@@ -15,7 +15,7 @@ it('never lets an accepted value disturb another rule', async () => {
             return [...style.sheet!.cssRules].map(rule => (rule as CSSStyleRule).selectorText).join('|');
         };
         const parts = ['1', '.5', 'px', 'em', '%', 'Inter', 'Fira Code', '"', "'", ',', ' ', '{', '}', '(', ')', ';',
-            '/*', '*/', '\\', '#', 'abc', '#a1b2c3', '-', 'var(--x)', '\n', '<', '!', ':', 'é'];
+            '/*', '*/', '\\', '#', 'abc', '#a1b2c3', '-', 'var(--x)', 'calc(', '1px', '/', '*', 'large', '\n', '<', '!', ':', 'é'];
         const keys = ['generalFont', 'generalFontSize', 'generalFontColor', 'headerTitleFont', 'headerFontSize', 'headerTitleSize', 'lineHeight'];
         const samples: Record<string, string> = {
             generalFont: 'Inter', generalFontSize: '16px', generalFontColor: '#000000', headerTitleFont: 'Inter',

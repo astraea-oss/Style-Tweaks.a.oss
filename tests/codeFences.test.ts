@@ -13,6 +13,10 @@ it.each([
     ['no language', '```\na\n```', [['', 1, 3, true]]],
     ['never closed', '```ts\na\nb', [['ts', 1, 3, false]]],
     ['a quote that ends early', '> ```ts\n> a\nout\n```js\n```', [['ts', 1, 2, false], ['js', 4, 5, true]]],
+    ['a quoted fence shown inside a block', '```md\n> ```\n    ```\n```\n```ts\n```', [['md', 1, 4, true], ['ts', 5, 6, true]]],
+    ['indented code that looks like a fence', 'text\n\n    ```ts\n    ```', []],
+    ['deeper in a list', '- a\n    - b\n\n      ```ts\n      ```', [['ts', 4, 5, true]]],
+    ['a task', '- [ ] ```ts\n  a\n  ```', [['ts', 1, 3, true]]],
     ['inline code', '```not a fence```', []],
 ])('finds blocks: %s', (_, text, expected) => {
     expect(find(text)).toEqual(expected);

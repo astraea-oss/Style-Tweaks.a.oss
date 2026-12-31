@@ -28,12 +28,19 @@ describe('parseSettings', () => {
             .toMatchObject({ lineHeight: '1.6', generalFont: 'Inter' });
     });
 
+    it.each([
+        ['generalFontSize', 'large'], ['generalFontSize', 'calc(1em + 2px)'], ['generalFontSize', '1.2vw'],
+        ['headerFontSize', 'var(--h3-size)'], ['lineHeight', 'normal'], ['generalFont', 'var(--x, Inter)'],
+    ])('keeps a saved %s of %s', (key, value) => {
+        expect(parseSettings({ [key]: value })).toMatchObject({ settings: { [key]: value }, rejected: [] });
+    });
+
     it('returns a fresh object each time', () => {
         expect(parseSettings(null).settings).not.toBe(DEFAULT_SETTINGS);
     });
 
     it.each([
-        ['generalFontSize', '16'], ['generalFontSize', '0px'], ['generalFontSize', 'calc(16px'],
+        ['generalFontSize', '16'], ['generalFontSize', '0px'], ['generalFontSize', 'calc(16px'], ['generalFontSize', 'calc(1px /* )'],
         ['headerTitleSize', '110%'], ['headerTitleSize', '0'], ['lineHeight', '1.'], ['lineHeight', '-1'],
         ['generalFont', '"Inter'], ['generalFont', 'Inter;'], ['generalFont', 'Inter }'], ['generalFont', 'a /*'],
         ['borderColor', 'rgb(1,2,3'], ['borderColor', '#12345'], ['headerFontWeight', 'heavy'],

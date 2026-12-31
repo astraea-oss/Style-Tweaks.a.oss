@@ -40,6 +40,9 @@ export class LanguageBadges {
                 if (!this.shown) removeReadingBadges(view.containerEl);
                 if (view instanceof MarkdownView) view.previewMode.rerender(true);
             });
+            // Undocumented, but the only way to redraw callouts open in Live Preview.
+            // Obsidian sends it itself whenever a post processor is added or removed.
+            workspace.trigger('post-processor-change');
         });
     }
 }
@@ -57,7 +60,8 @@ function createRail(doc: Document, readCode: () => string): { rail: HTMLElement;
         event.preventDefault();
         event.stopPropagation();
         try {
-            await (doc.defaultView ?? window).navigator.clipboard.writeText(readCode());
+            // Looked up now, because the note may have moved to another window
+            await (badge.ownerDocument.defaultView ?? window).navigator.clipboard.writeText(readCode());
             new Notice('Copied to your clipboard');
         } catch (err) {
             console.error('Failed to copy code:', err);
@@ -103,7 +107,6 @@ class EditorBadges {
     constructor(private readonly view: EditorView) {
         this.layer = view.dom.ownerDocument.createElement('div');
         this.layer.className = 'astraea-badge-layer';
-        view.scrollDOM.appendChild(this.layer); // Beside the content element, not inside it
         this.blocks = this.findBlocks();
         this.place();
     }
@@ -132,10 +135,17 @@ class EditorBadges {
     private measure(): Placement[] {
         const { view } = this;
         const { doc } = view.state;
-        const scroller = view.scrollDOM.getBoundingClientRect();
+
+        // Beside the content element, never inside it. Staying next to it means badges
+        // move with the text when the title or properties above change height. Obsidian
+        // moves the content element after creating the editor, so check each time.
+        const container = view.contentDOM.parentElement;
+        if (container && this.layer.parentElement !== container) container.appendChild(this.layer);
+
+        const layer = this.layer.getBoundingClientRect();
         const content = view.contentDOM.getBoundingClientRect();
-        const documentTop = view.documentTop - scroller.top + view.scrollDOM.scrollTop;
-        const left = content.left - scroller.left + view.scrollDOM.scrollLeft;
+        const documentTop = view.documentTop - layer.top;
+        const left = content.left - layer.left;
 
         const placements: Placement[] = [];
         for (const block of this.blocks) {
@@ -147,6 +157,8 @@ class EditorBadges {
             const first = view.lineBlockAt(from);
             // Live Preview shows something else here, such as a callout or a diagram
             if (typeof first.type === 'number' && first.type !== BlockType.Text) continue;
+            // Folded away under a heading or list item
+            if (first.from < from) continue;
 
             const { top } = first;
             const height = view.lineBlockAt(to).bottom - top;
