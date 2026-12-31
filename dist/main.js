@@ -371,7 +371,7 @@ var ConfirmResetModal = class extends import_obsidian.Modal {
   }
 };
 
-// src/features/_css.ts
+// src/Features/_css.ts
 function buildCSS(settings) {
   const css = [];
   if (settings.generalFontSize) {
@@ -756,7 +756,7 @@ body {
   return css.join("\n");
 }
 
-// src/features/codeBlockBadge.ts
+// src/Features/codeBlockBadge.ts
 function addLangBadges() {
   document.querySelectorAll(".markdown-preview-view pre").forEach((pre) => {
     if (pre.querySelector(".astraea-lang-badge")) return;
@@ -767,35 +767,6 @@ function addLangBadges() {
     const lang = langMatch[1];
     const badge = createBadge(lang);
     pre.appendChild(badge);
-  });
-  document.querySelectorAll(".markdown-source-view .HyperMD-codeblock-begin").forEach((beginEl) => {
-    const container = beginEl.closest(".cm-line");
-    if (!container) return;
-    const codeBlockParent = container.parentElement;
-    if (!codeBlockParent || codeBlockParent.querySelector(".astraea-lang-badge")) return;
-    const fenceText = beginEl.textContent || "";
-    const langMatch = fenceText.match(/^```(\S+)/);
-    if (!langMatch) return;
-    const lang = langMatch[1];
-    const badge = createBadge(lang);
-    codeBlockParent.style.position = "relative";
-    codeBlockParent.appendChild(badge);
-  });
-  document.querySelectorAll(".cm-editor .cm-line.HyperMD-codeblock-begin").forEach((beginEl) => {
-    let codeBlockContainer = beginEl.parentElement;
-    while (codeBlockContainer && !codeBlockContainer.classList.contains("cm-content")) {
-      if (codeBlockContainer.querySelector(".astraea-lang-badge")) return;
-      const fenceText = beginEl.textContent || "";
-      const langMatch = fenceText.match(/^```(\S+)/);
-      if (langMatch) {
-        const lang = langMatch[1];
-        const badge = createBadge(lang);
-        codeBlockContainer.style.position = "relative";
-        codeBlockContainer.appendChild(badge);
-        return;
-      }
-      codeBlockContainer = codeBlockContainer.parentElement;
-    }
   });
 }
 function removeLangBadges() {

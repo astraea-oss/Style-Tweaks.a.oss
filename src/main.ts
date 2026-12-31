@@ -1,8 +1,8 @@
 import { EventRef, Plugin } from 'obsidian';
 import { AstraeaSettings, DEFAULT_SETTINGS } from './settings';
 import { AstraeaSettingTab } from './SettingsTab';
-import { buildCSS } from './features/_css';
-import { addLangBadges, removeLangBadges } from './features/codeBlockBadge';
+import { buildCSS } from './Features/_css';
+import { addLangBadges, removeLangBadges } from './Features/codeBlockBadge';
 
 export default class AstraeaPlugin extends Plugin {
     settings: AstraeaSettings;

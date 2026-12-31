@@ -1,11 +1,12 @@
 {
   "name": "Style-Tweaks.a.oss",
-  "version": "0.1",
+  "version": "0.15.0",
   "description": "Customizable theme plugin for Obsidian",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "vitest run",
     "clean": "node esbuild.config.mjs clean",
     "package": "npm run clean && npm run build && cd dist && zip -r ../astraea-plugin.zip .",
     "version": "node version-bump.mjs && git add manifest.json versions.json"
@@ -14,13 +15,18 @@
   "author": "Astraea.oss",
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^16.11.6",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.38.6",
+    "@types/node": "^24.0.0",
     "@typescript-eslint/eslint-plugin": "5.29.0",
     "@typescript-eslint/parser": "5.29.0",
     "builtin-modules": "3.3.0",
     "esbuild": "^0.27.2",
     "obsidian": "1.11.0",
+    "playwright": "^1.66.1",
     "tslib": "2.4.0",
-    "typescript": "4.7.4"
+    "typescript": "4.7.4",
+    "vitest": "^5.1.2"
   }
 }
