@@ -69,3 +69,9 @@ export class Setting {
     addButton(build: (c: any) => void) { return this.add('button', '', build); }
     addExtraButton(build: (c: any) => void) { return this.add('button', '', build); }
 }
+
+export class Plugin { }
+export class MarkdownView {
+    previewMode = { rerender: () => this.render() };
+    constructor(public containerEl: HTMLElement, private render: () => void) { }
+}

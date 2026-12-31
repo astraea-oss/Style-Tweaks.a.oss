@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => AstraeaPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian2 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 
 // src/settings.ts
 var DEFAULT_SETTINGS = {
@@ -200,7 +200,7 @@ var AstraeaSettingTab = class extends import_obsidian.PluginSettingTab {
     this.addColorRow("backtickFont", "Color for inline `code` text", "#e11d48");
     this.addColorRow("backtickBg", "Background color for inline `code`", "#fee2e2");
     containerEl.createEl("h3", { text: "Code Block Cosmetics" });
-    this.addToggleRow("showCodeBlockBadge", "Display language badge in code blocks (Reading View)");
+    this.addToggleRow("showCodeBlockBadge", "Show the language of each code block in its corner, in every view. Click the badge to copy the code.");
     containerEl.createEl("h3", { text: "Typography" });
     this.addTextRow("lineHeight", "Line height for text (e.g., 1.6, leave empty for default)", "e.g., 1.6");
   }
@@ -577,25 +577,74 @@ ${h.looseText} {
   }
   if (settings.showCodeBlockBadge) {
     css.push(`
-/* Language badge - top right */
-.astraea-lang-badge {
+.astraea-badge-layer {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    padding: 2px 8px;
-    font-size: 0.75em;
-    font-family: var(--font-monospace);
-    background: var(--background-secondary);
-    color: var(--text-muted);
-    border-radius: 4px;
-    pointer-events: none;
+    top: 0;
+    left: 0;
     z-index: 1;
 }
 
-/* Don't interfere with copy button - let it position dynamically */
-.markdown-preview-view pre,
-.markdown-source-view .HyperMD-codeblock {
+.astraea-badge-rail {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    box-sizing: border-box;
+    padding: 6px;
+    pointer-events: none;
+}
+
+.astraea-badge-rail .astraea-lang-badge {
+    --badge-tint: 25%;
+    position: sticky;
+    top: 6px;
+    height: auto;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    background: var(--background-modifier-border);
+    color: var(--text-normal);
+    font-family: var(--font-monospace);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+@supports (background: color-mix(in srgb, red, blue)) {
+    .astraea-badge-rail .astraea-lang-badge {
+        background: color-mix(in srgb, var(--interactive-accent) var(--badge-tint), var(--code-background, var(--background-primary)));
+    }
+}
+
+.astraea-badge-rail .astraea-lang-badge:hover {
+    --badge-tint: 40%;
+}
+
+/* A scrolling pre would stop the badge from following the page */
+.astraea-has-badge {
     position: relative;
+    overflow: visible !important;
+}
+
+.astraea-has-badge > code {
+    display: block;
+    overflow-x: auto;
+}
+
+/* The badge replaces Obsidian's own language label and copy button */
+.markdown-source-view .code-block-flair:not(:has(svg)),
+.astraea-has-badge > .copy-code-button {
+    display: none !important;
+}
+
+@media print {
+    .astraea-badge-rail {
+        display: none;
+    }
 }
         `);
   }
@@ -620,57 +669,237 @@ body {
   return css.join("\n");
 }
 
-// src/Features/codeBlockBadge.ts
-function addLangBadges() {
-  document.querySelectorAll(".markdown-preview-view pre").forEach((pre) => {
-    if (pre.querySelector(".astraea-lang-badge")) return;
-    const codeEl = pre.querySelector("code");
-    if (!codeEl) return;
-    const langMatch = codeEl.className.match(/language-(\S+)/);
-    if (!langMatch) return;
-    const lang = langMatch[1];
-    const badge = createBadge(lang);
-    pre.appendChild(badge);
-  });
+// src/Features/languageBadge.ts
+var import_view = require("@codemirror/view");
+var import_obsidian2 = require("obsidian");
+
+// src/Features/codeFences.ts
+var OPENING = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}|~{3,})(.*)$/;
+var CLOSING = /^[\s>]*(`{3,}|~{3,})\s*$/;
+function parseLanguage(info) {
+  var _a, _b;
+  return (_b = (_a = info.trim().match(/^[^\s{`]+/)) == null ? void 0 : _a[0]) != null ? _b : "";
 }
-function removeLangBadges() {
-  document.querySelectorAll(".astraea-lang-badge").forEach((badge) => {
-    badge.remove();
-  });
+function findCodeBlocks(lines) {
+  var _a;
+  const blocks = [];
+  let open = null;
+  let number = 0;
+  for (const line of lines) {
+    number++;
+    if (open) {
+      const leftQuote = open.block.prefix.includes(">") && !/^\s*>/.test(line);
+      if (!leftQuote) {
+        open.block.lastLine = number;
+        const closing = (_a = line.match(CLOSING)) == null ? void 0 : _a[1];
+        if (closing && closing[0] === open.fence[0] && closing.length >= open.fence.length) {
+          open.block.closed = true;
+          open = null;
+        }
+        continue;
+      }
+      open = null;
+    }
+    const opening = line.match(OPENING);
+    if (!opening) continue;
+    const [, prefix, fence, info] = opening;
+    if (fence[0] === "`" && info.includes("`")) continue;
+    const block = { language: parseLanguage(info), firstLine: number, lastLine: number, closed: false, prefix };
+    blocks.push(block);
+    open = { block, fence };
+  }
+  return blocks;
 }
-function createBadge(language) {
-  const badge = document.createElement("div");
-  badge.className = "astraea-lang-badge";
-  badge.textContent = language;
-  return badge;
+function stripPrefix(line, prefix) {
+  const quotes = prefix.split(">").length - 1;
+  let indent = prefix.slice(prefix.lastIndexOf(">") + 1).length;
+  for (let i = 0; i < quotes; i++) line = line.replace(/^\s*>/, "");
+  if (quotes > 0) {
+    line = line.replace(/^ /, "");
+    indent = Math.max(0, indent - 1);
+  }
+  return line.replace(new RegExp(`^\\s{0,${indent}}`), "");
 }
 
+// src/Features/languageBadge.ts
+var LanguageBadges = class {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.shown = false;
+    /** Obsidian keeps this array, so changing it in place turns the editor badges on and off. */
+    this.editorExtensions = [];
+    plugin.registerEditorExtension(this.editorExtensions);
+    plugin.registerMarkdownPostProcessor((el) => {
+      if (this.shown) addReadingBadges(el);
+    });
+    plugin.register(() => this.show(false));
+  }
+  update(settings) {
+    this.show(settings.pluginEnabled && settings.showCodeBlockBadge);
+  }
+  show(shown) {
+    if (shown === this.shown) return;
+    this.shown = shown;
+    this.editorExtensions.splice(0, this.editorExtensions.length, ...shown ? [editorBadges] : []);
+    const { workspace } = this.plugin.app;
+    workspace.onLayoutReady(() => {
+      workspace.updateOptions();
+      workspace.iterateAllLeaves(({ view }) => {
+        if (!this.shown) removeReadingBadges(view.containerEl);
+        if (view instanceof import_obsidian2.MarkdownView) view.previewMode.rerender(true);
+      });
+    });
+  }
+};
+function createRail(doc, readCode) {
+  const rail = doc.createElement("div");
+  rail.className = "astraea-badge-rail";
+  const badge = doc.createElement("button");
+  badge.className = "astraea-lang-badge";
+  badge.setAttribute("aria-label", "Copy code");
+  badge.addEventListener("mousedown", (event) => event.preventDefault());
+  badge.addEventListener("click", async (event) => {
+    var _a;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      await ((_a = doc.defaultView) != null ? _a : window).navigator.clipboard.writeText(readCode());
+      new import_obsidian2.Notice("Copied to your clipboard");
+    } catch (err) {
+      console.error("Failed to copy code:", err);
+      new import_obsidian2.Notice("The code could not be copied.");
+    }
+  });
+  rail.appendChild(badge);
+  return { rail, badge };
+}
+function addReadingBadges(el) {
+  el.querySelectorAll('pre > code[class*="language-"]').forEach((code) => {
+    var _a, _b;
+    const pre = code.parentElement;
+    const language = parseLanguage((_b = (_a = code.className.match(/language-(\S+)/)) == null ? void 0 : _a[1]) != null ? _b : "");
+    if (!language || pre.querySelector(".astraea-badge-rail")) return;
+    const { rail, badge } = createRail(pre.ownerDocument, () => {
+      var _a2;
+      return ((_a2 = code.textContent) != null ? _a2 : "").replace(/\n$/, "");
+    });
+    badge.textContent = language;
+    pre.classList.add("astraea-has-badge");
+    pre.appendChild(rail);
+  });
+}
+function removeReadingBadges(el) {
+  el.querySelectorAll(".astraea-has-badge").forEach((pre) => {
+    var _a;
+    pre.classList.remove("astraea-has-badge");
+    (_a = pre.querySelector(".astraea-badge-rail")) == null ? void 0 : _a.remove();
+  });
+}
+var EditorBadges = class {
+  constructor(view) {
+    this.view = view;
+    this.rails = [];
+    this.layer = view.dom.ownerDocument.createElement("div");
+    this.layer.className = "astraea-badge-layer";
+    view.scrollDOM.appendChild(this.layer);
+    this.blocks = this.findBlocks();
+    this.place();
+  }
+  update(update) {
+    if (update.docChanged) this.blocks = this.findBlocks();
+    if (update.docChanged || update.viewportChanged || update.geometryChanged) this.place();
+  }
+  destroy() {
+    this.layer.remove();
+  }
+  findBlocks() {
+    return findCodeBlocks(this.view.state.doc.iterLines()).filter((block) => block.language);
+  }
+  place() {
+    this.view.requestMeasure({
+      key: this,
+      read: () => this.measure(),
+      write: (placements) => this.draw(placements)
+    });
+  }
+  measure() {
+    const { view } = this;
+    const { doc } = view.state;
+    const scroller = view.scrollDOM.getBoundingClientRect();
+    const content = view.contentDOM.getBoundingClientRect();
+    const documentTop = view.documentTop - scroller.top + view.scrollDOM.scrollTop;
+    const left = content.left - scroller.left + view.scrollDOM.scrollLeft;
+    const placements = [];
+    for (const block of this.blocks) {
+      if (block.lastLine > doc.lines) continue;
+      const from = doc.line(block.firstLine).from;
+      const to = doc.line(block.lastLine).from;
+      if (to < view.viewport.from || from > view.viewport.to) continue;
+      const first = view.lineBlockAt(from);
+      if (typeof first.type === "number" && first.type !== import_view.BlockType.Text) continue;
+      const { top } = first;
+      const height = view.lineBlockAt(to).bottom - top;
+      placements.push({ block, top: documentTop + top, left, width: content.width, height });
+    }
+    return placements;
+  }
+  draw(placements) {
+    var _a;
+    while (this.rails.length > placements.length) (_a = this.rails.pop()) == null ? void 0 : _a.rail.remove();
+    placements.forEach(({ block, top, left, width, height }, i) => {
+      if (!this.rails[i]) {
+        const created = createRail(this.layer.ownerDocument, () => this.readCode(this.rails[i].block));
+        created.badge.tabIndex = -1;
+        this.layer.appendChild(created.rail);
+        this.rails[i] = { ...created, block };
+      }
+      const { rail, badge } = this.rails[i];
+      this.rails[i].block = block;
+      if (badge.textContent !== block.language) badge.textContent = block.language;
+      Object.assign(rail.style, {
+        top: `${top}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        height: `${height}px`
+      });
+    });
+  }
+  readCode({ firstLine, lastLine, closed, prefix }) {
+    const { doc } = this.view.state;
+    const lines = [];
+    for (let n = firstLine + 1; n <= (closed ? lastLine - 1 : lastLine); n++) {
+      lines.push(stripPrefix(doc.line(n).text, prefix));
+    }
+    return lines.join("\n");
+  }
+};
+var editorBadges = import_view.ViewPlugin.fromClass(EditorBadges);
+
 // src/main.ts
-var AstraeaPlugin = class extends import_obsidian2.Plugin {
+var AstraeaPlugin = class extends import_obsidian3.Plugin {
   constructor() {
     super(...arguments);
     this.styleEl = null;
-    this.badgeEventRef = null;
   }
   async onload() {
     await this.loadSettings();
     this.addSettingTab(new AstraeaSettingTab(this.app, this));
     this.applyStyles();
-    this.updateBadgeHandler();
+    this.badges = new LanguageBadges(this);
+    this.badges.update(this.settings);
   }
   onunload() {
     this.removeStyles();
-    removeLangBadges();
   }
   async loadSettings() {
     const { settings, rejected } = parseSettings(await this.loadData());
     this.settings = settings;
-    if (rejected.length > 0) new import_obsidian2.Notice(`Style Tweaks: ${describeRejected(rejected)}`);
+    if (rejected.length > 0) new import_obsidian3.Notice(`Style Tweaks: ${describeRejected(rejected)}`);
   }
   async saveSettings() {
     await this.saveData(this.settings);
     this.applyStyles();
-    this.updateBadgeHandler();
+    this.badges.update(this.settings);
   }
   applyStyles() {
     if (!this.settings.pluginEnabled) {
@@ -688,20 +917,5 @@ var AstraeaPlugin = class extends import_obsidian2.Plugin {
       this.styleEl.remove();
       this.styleEl = null;
     }
-  }
-  updateBadgeHandler() {
-    if (!this.settings.showCodeBlockBadge) {
-      if (this.badgeEventRef) {
-        this.app.workspace.offref(this.badgeEventRef);
-        this.badgeEventRef = null;
-      }
-      removeLangBadges();
-      return;
-    }
-    if (!this.badgeEventRef) {
-      this.badgeEventRef = this.app.workspace.on("layout-change", () => addLangBadges());
-      this.registerEvent(this.badgeEventRef);
-    }
-    addLangBadges();
   }
 };

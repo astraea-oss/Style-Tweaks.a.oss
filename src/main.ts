@@ -1,13 +1,13 @@
-import { EventRef, Notice, Plugin } from 'obsidian';
+import { Notice, Plugin } from 'obsidian';
 import { AstraeaSettings, describeRejected, parseSettings } from './settings';
 import { AstraeaSettingTab } from './SettingsTab';
 import { buildCSS } from './Features/_css';
-import { addLangBadges, removeLangBadges } from './Features/codeBlockBadge';
+import { LanguageBadges } from './Features/languageBadge';
 
 export default class AstraeaPlugin extends Plugin {
     settings: AstraeaSettings;
     private styleEl: HTMLStyleElement | null = null;
-    private badgeEventRef: EventRef | null = null;
+    private badges: LanguageBadges;
 
     async onload() {
         await this.loadSettings();
@@ -18,15 +18,13 @@ export default class AstraeaPlugin extends Plugin {
         // Apply initial styles
         this.applyStyles();
 
-        // Register code block badge handler
-        this.updateBadgeHandler();
+        this.badges = new LanguageBadges(this);
+        this.badges.update(this.settings);
     }
 
     onunload() {
         // Clean removal of injected styles
         this.removeStyles();
-        // Remove all language badges
-        removeLangBadges();
     }
 
     async loadSettings() {
@@ -38,9 +36,7 @@ export default class AstraeaPlugin extends Plugin {
     async saveSettings() {
         await this.saveData(this.settings);
         this.applyStyles();
-        
-        // Handle badge toggle
-        this.updateBadgeHandler();
+        this.badges.update(this.settings);
     }
 
     applyStyles() {
@@ -64,23 +60,5 @@ export default class AstraeaPlugin extends Plugin {
             this.styleEl.remove();
             this.styleEl = null;
         }
-    }
-
-    private updateBadgeHandler() {
-        if (!this.settings.showCodeBlockBadge) {
-            if (this.badgeEventRef) {
-                this.app.workspace.offref(this.badgeEventRef);
-                this.badgeEventRef = null;
-            }
-            removeLangBadges();
-            return;
-        }
-
-        if (!this.badgeEventRef) {
-            this.badgeEventRef = this.app.workspace.on('layout-change', () => addLangBadges());
-            this.registerEvent(this.badgeEventRef);
-        }
-
-        addLangBadges();
     }
 }

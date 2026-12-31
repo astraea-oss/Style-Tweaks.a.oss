@@ -267,28 +267,77 @@ ${h.looseText} {
         `);
     }
 
-    // Language badge styling (injected via JS)
+    // Language badge. The elements come from languageBadge.ts
     if (settings.showCodeBlockBadge) {
         css.push(`
-/* Language badge - top right */
-.astraea-lang-badge {
+.astraea-badge-layer {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    padding: 2px 8px;
-    font-size: 0.75em;
-    font-family: var(--font-monospace);
-    background: var(--background-secondary);
-    color: var(--text-muted);
-    border-radius: 4px;
-    pointer-events: none;
+    top: 0;
+    left: 0;
     z-index: 1;
 }
 
-/* Don't interfere with copy button - let it position dynamically */
-.markdown-preview-view pre,
-.markdown-source-view .HyperMD-codeblock {
+.astraea-badge-rail {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    box-sizing: border-box;
+    padding: 6px;
+    pointer-events: none;
+}
+
+.astraea-badge-rail .astraea-lang-badge {
+    --badge-tint: 25%;
+    position: sticky;
+    top: 6px;
+    height: auto;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    background: var(--background-modifier-border);
+    color: var(--text-normal);
+    font-family: var(--font-monospace);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+@supports (background: color-mix(in srgb, red, blue)) {
+    .astraea-badge-rail .astraea-lang-badge {
+        background: color-mix(in srgb, var(--interactive-accent) var(--badge-tint), var(--code-background, var(--background-primary)));
+    }
+}
+
+.astraea-badge-rail .astraea-lang-badge:hover {
+    --badge-tint: 40%;
+}
+
+/* A scrolling pre would stop the badge from following the page */
+.astraea-has-badge {
     position: relative;
+    overflow: visible !important;
+}
+
+.astraea-has-badge > code {
+    display: block;
+    overflow-x: auto;
+}
+
+/* The badge replaces Obsidian's own language label and copy button */
+.markdown-source-view .code-block-flair:not(:has(svg)),
+.astraea-has-badge > .copy-code-button {
+    display: none !important;
+}
+
+@media print {
+    .astraea-badge-rail {
+        display: none;
+    }
 }
         `);
     }

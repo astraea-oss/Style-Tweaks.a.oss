@@ -93,7 +93,7 @@ export class AstraeaSettingTab extends PluginSettingTab {
         this.addColorRow('backtickBg', 'Background color for inline `code`', '#fee2e2');
 
         containerEl.createEl('h3', { text: 'Code Block Cosmetics' });
-        this.addToggleRow('showCodeBlockBadge', 'Display language badge in code blocks (Reading View)');
+        this.addToggleRow('showCodeBlockBadge', 'Show the language of each code block in its corner, in every view. Click the badge to copy the code.');
 
         containerEl.createEl('h3', { text: 'Typography' });
         this.addTextRow('lineHeight', 'Line height for text (e.g., 1.6, leave empty for default)', 'e.g., 1.6');
