@@ -39,7 +39,7 @@ class Callout extends WidgetType {
         if (this.el) return this.el;
         this.el = document.createElement('section');
         this.el.className = 'markdown-rendered';
-        this.el.innerHTML = '<pre><code class="language-css">a</code></pre>';
+        this.el.innerHTML = '<pre><code class="language-css">a</code><button class="copy-code-button"></button></pre>';
         process(this.el);
         return this.el;
     }

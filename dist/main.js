@@ -654,7 +654,7 @@ ${FILE_TITLE} {
 
 /* The badge replaces Obsidian's own language label and copy button */
 .markdown-source-view .code-block-flair:not(:has(svg)),
-.astraea-has-badge > .copy-code-button {
+.astraea-has-badge > .astraea-code-scroller > .copy-code-button {
     display: none !important;
 }
 
@@ -877,19 +877,17 @@ function addRenderedBadges(el) {
     scroller.className = "astraea-code-scroller";
     code.replaceWith(scroller);
     scroller.appendChild(code);
+    const copyButton = pre.querySelector(":scope > .copy-code-button");
+    if (copyButton) scroller.appendChild(copyButton);
     pre.classList.add("astraea-has-badge");
     pre.appendChild(rail);
     const observer = new MutationObserver(() => {
-      var _a2;
       pre.classList.add(...Array.from(scroller.classList).filter((name) => name.startsWith("language-")));
       if (scroller.parentElement === pre && code.parentElement === scroller) return;
       observer.disconnect();
       const replacedBlock = scroller.parentElement !== pre && rail.parentElement === pre;
       removeRenderedBadge(pre);
-      if (replacedBlock) {
-        (_a2 = pre.querySelector(":scope > .copy-code-button")) == null ? void 0 : _a2.remove();
-        pre.replaceWith(...Array.from(pre.childNodes));
-      }
+      if (replacedBlock) pre.replaceWith(...Array.from(pre.childNodes));
     });
     observer.observe(scroller, { attributeFilter: ["class"], childList: true });
     observer.observe(pre, { childList: true });

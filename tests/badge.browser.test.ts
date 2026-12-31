@@ -249,6 +249,35 @@ it('removes the badge of a block that another plugin fills with something else l
     expect(await page.locator('#reading pre').first().evaluate(pre => [pre.innerHTML, pre.className])).toEqual(['<figure></figure>', '']);
 });
 
+/** Lets another plugin change the block around the code, found only now, and returns what is left of the block. */
+const changeBlock = async (where: string, change: 'empties the block' | 'replaces the code') => {
+    await page.evaluate(([where, change]) => {
+        const code = document.querySelector(`${where} code`)!;
+        const block = code.parentElement!;
+        const replaced = document.createElement('div');
+        if (change === 'replaces the code') return code.replaceWith(replaced);
+        block.innerHTML = '';
+        block.append(replaced);
+    }, [where, change]);
+    await settle();
+    return page.locator(`${where} pre`).first().evaluate(pre => pre.outerHTML);
+};
+
+it.each([
+    ['#reading', 'empties the block', '<div></div>'],
+    ['#reading', 'replaces the code', '<div></div><button class="copy-code-button"></button>'],
+    ['#editor section', 'empties the block', '<div></div>'],
+    ['#editor section', 'replaces the code', '<div></div><button class="copy-code-button"></button>'],
+] as const)('leaves a block in %s as it would be without badges when another plugin %s later', async (where, change, left) => {
+    await scroll('.cm-scroller', 1e6);
+    for (const on of [true, false, true]) await update({ showCodeBlockBadge: on });
+    expect(await labels(where)).not.toEqual([]);
+    expect(await changeBlock(where, change)).toBe(`<pre class="">${left}</pre>`);
+    if (where === '#reading') return; // Drawn again when badges are switched
+    await update({ showCodeBlockBadge: false });
+    expect(await page.locator(`${where} pre`).evaluate(pre => pre.innerHTML)).toBe(left);
+});
+
 it('keeps one working badge on a callout however often badges are switched', async () => {
     await scroll('.cm-scroller', 1e6);
     await page.evaluate(async () => {

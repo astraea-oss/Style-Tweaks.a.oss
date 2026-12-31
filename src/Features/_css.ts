@@ -341,7 +341,7 @@ ${FILE_TITLE} {
 
 /* The badge replaces Obsidian's own language label and copy button */
 .markdown-source-view .code-block-flair:not(:has(svg)),
-.astraea-has-badge > .copy-code-button {
+.astraea-has-badge > .astraea-code-scroller > .copy-code-button {
     display: none !important;
 }
 

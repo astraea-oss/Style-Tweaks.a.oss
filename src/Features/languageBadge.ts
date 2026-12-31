@@ -96,6 +96,10 @@ function addRenderedBadges(el: HTMLElement): void {
         scroller.className = 'astraea-code-scroller';
         code.replaceWith(scroller);
         scroller.appendChild(code);
+        // Another plugin may take the scroller for the block and empty it. Obsidian's hidden copy
+        // button must go with the code then, as it does without a badge
+        const copyButton = pre.querySelector(':scope > .copy-code-button');
+        if (copyButton) scroller.appendChild(copyButton);
         pre.classList.add('astraea-has-badge');
         pre.appendChild(rail);
         const observer = new MutationObserver(() => {
@@ -107,10 +111,7 @@ function addRenderedBadges(el: HTMLElement): void {
             const replacedBlock = scroller.parentElement !== pre && rail.parentElement === pre;
             removeRenderedBadge(pre);
             // It took the scroller for the block around the code, so what it did to that is meant for the block
-            if (replacedBlock) {
-                pre.querySelector(':scope > .copy-code-button')?.remove();
-                pre.replaceWith(...Array.from(pre.childNodes));
-            }
+            if (replacedBlock) pre.replaceWith(...Array.from(pre.childNodes));
         });
         observer.observe(scroller, { attributeFilter: ['class'], childList: true });
         observer.observe(pre, { childList: true });
